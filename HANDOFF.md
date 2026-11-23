@@ -14,10 +14,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-demo.ps1
 ```
 
 3. [로컬 앱](http://127.0.0.1:8000)을 열어 `demo` / `Demo-Contract-2026!`로 로그인합니다. 합성 계약 8건이 준비됩니다. 서버를 닫은 후 다시 시작할 때는 `start-demo.ps1`을 사용합니다.
-4. 실제 로컬 AI가 필요하면 README의 **로컬 모델 연결**을 따라 Qwen과 E5를 새 컴퓨터에 내려받습니다. v3 LoRA 어댑터는 저장소의 `evaluation/adapter-qwen-ko-v3`에 있습니다. 한국어 OCR은 Tesseract와 `kor`·`eng` 언어 데이터를 새 컴퓨터에 설치한 뒤 경로를 설정합니다.
+4. 실제 로컬 AI가 필요하면 README의 **로컬 모델 연결**을 따라 Qwen과 E5를 새 컴퓨터에 내려받습니다. Windows에서 PyTorch 설치 경로가 너무 길면 같은 절의 짧은 가상환경 경로를 사용합니다. v3 LoRA 어댑터는 저장소의 `evaluation/adapter-qwen-ko-v3`에 있습니다. 한국어 OCR은 Tesseract와 `kor`·`eng` 언어 데이터를 새 컴퓨터에 설치한 뒤 경로를 설정합니다.
 5. 코드를 수정할 때는 이 폴더를 Codex 작업 폴더로 열고 [AGENTS.md](AGENTS.md), [PLAN.md](PLAN.md), 이 문서를 읽습니다. 화면을 다시 빌드할 때는 Node.js 22.12 이상과 npm을 준비하고 `setup-demo.ps1 -BuildFrontend -SetupOnly`를 실행합니다.
 
-기존 계약 데이터까지 이전하려면 먼저 앱을 중지합니다. SQLite DB, LangGraph 체크포인트 및 Qdrant 인덱스를 함께 백업하거나 PostgreSQL 백업 절차를 사용합니다. 접근 권한이 있는 경로로 별도 이전하고 새 컴퓨터에서 원래 설정에 맞게 복원합니다. 계정 비밀번호와 API 키는 각 컴퓨터에서 따로 설정합니다.
+## 기존 계약 데이터 이어서 사용
+
+앱을 중지하고 README의 **SQLite 백업과 복원** 명령으로 만든 백업을 별도 보관 경로로 옮깁니다. PostgreSQL은 대상 서버의 백업 절차를 사용합니다. 서비스 API 키는 새 컴퓨터의 실행 환경에 따로 설정합니다.
+
+다른 Windows 컴퓨터에서 프로젝트를 복제하고 `setup-demo.ps1 -SetupOnly`를 실행한 뒤, 기존 앱이 사용하던 백업을 새 폴더에 복원합니다.
+
+```powershell
+$ContractPython = '.\.venv\Scripts\python.exe'
+& $ContractPython manage.py restore-sqlite '..\demo.contract-backup.zip' '.\restored-demo'
+$ContractRestored = (Resolve-Path '.\restored-demo').Path
+$env:DATABASE_URL = 'sqlite:///' + ($ContractRestored -replace '\\','/') + '/database.sqlite'
+$env:AI_CHECKPOINT_PATH = Join-Path $ContractRestored 'analysis.sqlite'
+$env:AI_INDEX_PATH = Join-Path $ContractRestored 'qdrant'
+$env:ENABLE_DEMO = '0'
+& $ContractPython manage.py upgrade
+& $ContractPython -m uvicorn api:app --host 127.0.0.1 --port 8000
+```
+
+복원한 DB의 계정으로 다시 로그인하고 원문·증빙 다운로드, 승인 일정, 검토 대기 분석 재개, 원문 검색을 확인합니다. `start-demo.ps1`은 데모 경로를 설정하므로 위 복원에는 Uvicorn 명령을 사용합니다. 모델 경로·어댑터·OCR 설정은 필요한 경우 새 컴퓨터의 값으로 지정합니다. 가상 데이터 검증은 `python -m tests.restore_rehearsal`로 재현할 수 있습니다.
 
 ## 실행과 데이터
 
@@ -33,7 +51,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-demo.ps1
 - 승인 일정의 명시적 버전 대체·종료, 영업일 달력 버전과 재승인 영향 표시
 - 계약별 접근 검증, SQLite→PostgreSQL 이전, 로컬 분석 백그라운드 실행과 재시작 복구
 - 실제 Qwen 후보 추출, E5·Qdrant 원문 검색, 정확한 출처 구절 반환, LangGraph 검토 종료
-- 조건·예외 대조 사유, 승인 전 확인 및 감사 이력. 인용한 구절을 포함하는 문단의 표현을 검사하며 문단 간 조건 연결은 추가 평가 항목입니다.
+- 조건·예외 대조 사유, 승인 전 확인 및 감사 이력. 같은 버전 내 명시적 조항 참조 후보를 열어 근거를 추가하거나, 연결하지 않은 판단을 검토 메모로 남길 수 있습니다.
+- OCR 원본 영역과 인식 결과·최신 보정·현재 근거로 선택한 이전 보정의 숫자 대조. 해당 버전의 원문과 최신 보정을 검색할 수 있습니다.
+- 조항 제목에 의한 참조 탐색과 중복 제목 보류. 예외 적용 상태를 일정에 반영하고 반복 회차의 이행을 이력에서 복원합니다.
+- 조건·예외, 기한, OCR, 모델 분석 검토 유형과 검색. 선택한 버전의 승인 기록에서 기한 미정과 예외로 일정에서 제외된 의무를 조회합니다.
+- 로컬 원문 구절 추출의 문단별 재시도와 재시도 건수 표시. 검증 실패 문단은 분석 상태에 남아 수동 검토할 수 있습니다.
+- 명시적 달력 날짜 질의에서 원문의 연·월·일 인용을 확인합니다. 상대 기한 날짜는 사건 발생일을 등록한 승인 일정에서 확인합니다.
+- 로컬 SQLite·LangGraph·Qdrant 백업과 체크섬 검사 후 새 경로 복원. 실제 계약 데이터 백업은 별도로 보관합니다.
 
 ## 모델과 평가
 
@@ -50,5 +74,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-demo.ps1
 
 소스 변경 후 기본 검사는 `npm run build`, `python -m unittest discover -s tests -v`, `python tests/run_browser.py`입니다.
 
-다음 개발 작업은 조건·예외가 다른 문단에 있을 때의 근거 연결입니다. 새 합성 개발 자료를 준비해 원문 대조 표시와 승인 이력을 확인하고, 이미 실행한 최종 시험 세트는 수정 기준으로 사용하지 않습니다.
+다음 개발 작업은 명시적 참조가 없는 조건의 문단 간 연결, 당사자·조건을 구별하는 질의 보류, OCR 숫자 대조의 실제 문서 평가입니다. 서로 다른 당사자가 같은 의무 명칭을 사용하는 사례와 날짜·금액이 혼재한 스캔을 새 개발 자료로 준비합니다. 기존 최종 시험은 결과 비교용으로 보관합니다.
 

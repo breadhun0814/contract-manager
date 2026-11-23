@@ -37,7 +37,13 @@ python -m uvicorn api:app --host 127.0.0.1 --port 8000
 4. 매월 반복 의무는 회차별로 이행을 기록합니다. 완료 증빙에는 사내 전표 번호, 링크 또는 PDF·PNG·JPEG·UTF-8 TXT 파일을 사용할 수 있습니다. 첨부는 최대 8 MiB이며 계약 접근 권한이 있어야 다운로드할 수 있습니다.
 5. 새 문서를 문서 버전으로 추가하면 조항의 추가·변경·삭제 범위를 대조할 수 있습니다. 이전 의무와 연결한 뒤 **승인 시 이전 의무의 일정을 대체**하는 옵션으로 공개 일정의 교체를 확정합니다. 이전 증빙과 이력은 보존됩니다.
 
-조건이나 예외가 입력됐거나 인용 문단에 관련 표현이 있으면 **검토 대기함**에 원문 대조 사유가 표시됩니다. 연결된 원문을 열어 적용 여부를 확인하고 필요하면 조건·예외를 수정한 뒤 승인 확인란에 표시하세요. 확인 여부는 승인 이력에 기록됩니다. 조건의 실제 충족은 별도 필드로 관리하며, 필요한 사건이 확인되지 않으면 기한을 미정으로 표시합니다. 문단 표현 표시는 인용된 범위에서 검토 지점을 찾는 데 사용합니다.
+조건·예외가 입력됐거나 인용 문단에서 관련 표현을 찾으면 **검토 대기함**에 원문 대조 사유가 표시됩니다. 다른 조항이 `제4조에도 불구하고`처럼 해당 조항 번호를 명시적으로 참조하면 **다른 조항의 조건·예외 후보**로 표시합니다. 문단을 열어 대조하고 적용되는 문단을 **근거 추가**로 연결한 뒤 의무를 저장하세요. 적용하지 않은 후보는 검토 메모에 판단을 남길 수 있으며 승인 이력에 그 문단 번호가 기록됩니다. 후보를 찾는 범위는 같은 문서 버전의 명시적인 조항 참조입니다. 조건의 실제 충족은 별도 필드로 관리하며, 필요한 사건이 확인되지 않으면 기한을 미정으로 표시합니다.
+
+조항 번호 없이도 `「지급 보류」에 따른다`처럼 인용한 제목을 명시적으로 참조하면 후보를 찾습니다. 대상 제목이 같은 버전에 중복되면 검토 대기함에서 제목 중복을 표시합니다. 제목 참조도 없는 경우에는 **현재 문서 버전에서 찾기**로 원문이나 최신 OCR 보정에서 문구를 찾아 직접 연결할 수 있습니다.
+
+예외 내용이 있으면 **예외 적용 여부**를 선택합니다. 확인 전에는 날짜를 확정하지 않고, 적용되는 의무는 일정 미등록 사유를 표시합니다. 미적용으로 확인하면 기존 방식으로 기한을 계산합니다. 일정이 빠졌다가 다시 등록될 때 같은 반복 회차의 이행 기록을 이어갑니다.
+
+**검토 대기함**에서 조건·예외, 기한 확인, OCR 날짜·숫자, 모델 분석 완료로 좁힐 수 있습니다. 계약명과 의무명으로도 검색할 수 있습니다.
 
 ### 5분 시연
 
@@ -45,6 +51,8 @@ python -m uvicorn api:app --host 127.0.0.1 --port 8000
 2. **2분 · 승인과 증빙** — **유리별 공급**의 대금 후보를 선택해 인용으로 이동하고, `2027-01-15`를 대조한 뒤 기한 미리보기와 승인을 진행합니다. 일정에서 날짜를 확인하고 증빙 번호를 넣어 완료합니다.
 3. **1분 · 보류** — **은하 검수**에서 실제 검수 완료일이 없을 때 기한을 미정으로 유지하는 모습을 확인합니다. **돌담 설치**에서는 서로 다른 두 날짜를 원문에서 대조합니다.
 4. **1분 · 모델 미연결** — 기본 데모 구성에서 첫 단계에 등록한 문서의 분석을 요청합니다. 실제 모델 연결이 필요하다는 안내를 확인하고 같은 계약에 수동 의무를 추가해 검토를 이어갈 수 있습니다.
+
+문단 간 조건 검토를 시연하려면 `examples/cross-article-review.txt`를 등록하고 제1조에 근거를 둔 지급 의무를 저장하세요. 「정산 보류」의 조건 문단과 제4조 지급 면제가 후보로 표시됩니다. 제7조를 근거로 만든 의무에서는 운송 예외 제목 중복을 확인할 수 있습니다.
 
 ### 기한 정책
 
@@ -64,11 +72,19 @@ $env:OCR_LANGUAGES = 'kor+eng'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\start-demo.ps1
 ```
 
-스캔 문서에서 **한국어 OCR 실행**을 누릅니다. 인식 문단은 스캔 영역과 함께 표시되며, 검토자가 원본을 보면서 별도의 보정 이력을 남길 수 있습니다. 보정본을 인용하면 해당 보정 버전이 의무 근거에 기록됩니다. 같은 문단의 이전 인용 및 원본 파일은 보존됩니다. 인식 텍스트에 근거해 기한을 승인할 때는 원본 PDF의 날짜와 숫자도 확인합니다. 한 요청에서 텍스트가 없는 쪽을 최대 20쪽 처리합니다. 외부에서 처리한 인식 PDF를 새 버전으로 등록하는 방식도 있습니다.
+스캔 문서에서 **한국어 OCR 실행**을 누릅니다. 인식 문단의 **PDF 대조**를 누르면 원본 PDF 영역과 인식 결과가 나란히 표시됩니다. 날짜·금액 등의 숫자 표현은 인식 결과, 최신 보정, 현재 근거로 선택한 이전 보정에서 각각 강조합니다. 인식 결과와 보정의 숫자 표현이 다르면 차이를 표시합니다. 검토자가 원본과 대조해 보정 이력을 남기고 보정본을 인용하면 해당 보정 버전이 의무 근거에 기록됩니다. 같은 문단의 이전 인용 및 원본 파일은 보존됩니다. OCR 텍스트에 근거해 기한을 승인할 때는 원본 PDF의 날짜와 숫자도 확인합니다. 한 요청에서 텍스트가 없는 쪽을 최대 20쪽 처리합니다. 외부에서 처리한 인식 PDF를 새 버전으로 등록하는 방식도 있습니다.
 
 ## 로컬 모델 연결
 
 모델 설정 없이 합성 데모와 수동 검토, 원문 키워드 검색을 사용할 수 있습니다. Qwen 추출과 다국어 E5 임베딩을 시험하려면 Windows PowerShell에서 아래 명령을 실행합니다. 공개 모델 다운로드는 약 1.4 GB입니다. 프로젝트에 Qwen LoRA 어댑터와 평가 기록을 포함했습니다. [Qwen 모델 카드](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) · [다국어 E5 모델 카드](https://huggingface.co/intfloat/multilingual-e5-small)
+
+Windows에서 PyTorch 설치 중 경로가 너무 길다는 오류가 나면, 프로젝트 폴더에서 아래 명령으로 짧은 경로에 별도 가상환경을 만들고 이어지는 설치 명령의 첫 줄 대신 이 `$ContractPython`을 사용하세요.
+
+```powershell
+$ContractModelEnv = Join-Path $env:LOCALAPPDATA 'cm-ml'
+py -3.12 -m venv $ContractModelEnv
+$ContractPython = Join-Path $ContractModelEnv 'Scripts\python.exe'
+```
 
 ```powershell
 $ContractPython = '.\.venv\Scripts\python.exe'
@@ -96,9 +112,9 @@ Windows에서 RTX 4060과 CUDA 12.8 환경의 실행을 재현하려면 기본 M
 $env:AI_LOCAL_DEVICE = 'cuda'
 ```
 
-일반 TXT/PDF/DOCX 버전에서 **모델 분석**을 시작합니다. 브라우저에서 다른 업무를 하면서 처리 상태를 확인할 수 있습니다. 일부 문단에서 응답이나 근거 검증이 실패하면 문단 번호를 표시합니다. 후보를 확인한 뒤 실패 문단까지 수동 검토하고 **분석 검토 마치기**를 누릅니다. 재시작 후 중단된 작업을 다시 요청하면 가능한 경우 체크포인트에서 이어집니다.
+일반 TXT/PDF/DOCX 버전에서 **모델 분석**을 시작합니다. 브라우저에서 다른 업무를 하면서 처리 상태를 확인할 수 있습니다. 로컬 원문 구절 추출에서 형식이나 근거 검증이 실패한 묶음은 최대 8개까지 문단별로 한 번 더 시도합니다. 재시도 후에도 확인되지 않은 문단은 번호를 표시합니다. 후보와 실패 문단을 검토하고 **분석 검토 마치기**를 누릅니다. 재시작 후 중단된 작업을 다시 요청하면 가능한 경우 체크포인트에서 이어집니다.
 
-RAG는 현재 계약과 버전의 검색 결과에서 원문에 실제로 있는 구절을 선택합니다. 기한 후보가 여러 개이거나 질문과 일치하는 근거를 찾지 못하면 검색 문단을 보여주고 답변을 보류합니다. 이번 달 승인 일정과 계약 버전 비교는 지정한 문서 버전의 실제 데이터를 조회합니다.
+RAG는 현재 계약과 버전의 검색 결과에서 원문에 있는 구절을 인용 후보로 제시합니다. 기한 후보가 여러 개이거나 질문과 일치하는 근거를 찾지 못하면 검색 문단을 보여주고 답변을 보류합니다. 기한 질의의 문장 주어에서 인식한 당사자나 담당자는 인용 후보의 주어와 대조합니다. 면제 대상을 특정한 기한 질문은 검색 문단을 검토하도록 보류합니다. 달력 날짜를 명시적으로 요청하면 원문의 유효한 연·월·일을 확인합니다. 사건 상대일을 계산하려면 승인 일정에서 사건 발생일과 계산 기준을 확인하세요. “기한 미정인 의무는?”과 “예외로 일정에서 제외된 의무는?”은 해당 버전의 승인 기록에서 원문 근거와 사유를 조회합니다.
 
 ### 외부 OpenAI 연결
 
@@ -108,6 +124,8 @@ RAG는 현재 계약과 버전의 검색 결과에서 원문에 실제로 있는
 
 ```powershell
 & $ContractPython -m unittest discover -s tests -v
+& $ContractPython -m tests.restore_rehearsal
+& $ContractPython -m tests.review_queue_scale
 npm.cmd ci
 npm.cmd run build
 npx.cmd playwright install chromium
@@ -116,9 +134,16 @@ npx.cmd playwright install chromium
 & $ContractPython ml.py train --dataset ko-2026-11-v3 --device cuda --steps 360 --model runs/models/qwen --adapter runs/retrained-qwen --output runs/training.json
 & $ContractPython ml.py evaluate --dataset ko-2026-11-v3 --device cuda --skip-rag --model runs/models/qwen --adapter runs/retrained-qwen --output runs/heldout.json
 & $ContractPython rag_evaluate.py --suite guard --device cuda --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5 --output runs/rag-guard.json
+& $ContractPython rag_evaluate.py --suite roles --device cuda --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5 --output runs/rag-roles.json
+& $ContractPython rag_evaluate.py --suite calendar --device cuda --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5 --output runs/rag-calendar.json
+& $ContractPython rag_evaluate.py --suite parties --device cuda --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5 --output runs/rag-parties.json
+& $ContractPython -m tests.clause_model_rehearsal --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5 --device cuda --output runs/clause-review.json
+& $ContractPython -m tests.clause_model_rehearsal --suite independent --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5 --device cuda --output runs/clause-review-independent.json
 ```
 
 브라우저 테스트는 임시 DB와 루프백 포트를 사용합니다. 기존 Chrome 실행 파일은 `TEST_BROWSER_PATH`로 지정할 수 있습니다. PostgreSQL 전용 테스트는 격리된 테스트 데이터베이스를 `CONTRACT_TEST_POSTGRES_URL`에 지정합니다. 이 계정에는 테스트용 임시 스키마 생성·삭제 권한이 필요합니다. OCR 통합 검사에는 `OCR_TEST_REAL=1`, `OCR_TEST_FONT`의 한국어 글꼴 경로와 위 OCR 설정을 사용합니다.
+
+셸에 `AI_LOCAL_MODEL`, `AI_LOCAL_EMBED_MODEL`, `AI_LOCAL_ADAPTER`를 설정한 뒤 `python -m tests.restore_rehearsal --real-model`을 실행하면, 가상 계약의 백업 복원과 분석 재개를 로컬 모델로 시험할 수 있습니다.
 
 학습·검증 개발 자료는 `python ml.py export-development --dataset ko-2026-11-v3 --output runs/development.json`으로 내보낼 수 있습니다. [가상 데이터 스키마](examples/corpus.schema.json)
 
@@ -132,6 +157,23 @@ npx.cmd playwright install chromium
 ```
 
 ## 운영 계정 및 PostgreSQL
+
+### SQLite 백업과 복원
+
+앱을 중지한 뒤 Windows PowerShell에서 앱에 사용했던 SQLite DB, LangGraph 체크포인트, Qdrant 경로를 설정합니다. 아래 예시는 `start-demo.ps1`의 데모 경로입니다.
+
+```powershell
+$ContractPython = '.\.venv\Scripts\python.exe'
+$env:DATABASE_URL = 'sqlite:///demo.sqlite'
+$env:AI_CHECKPOINT_PATH = 'runs/demo-analysis.sqlite'
+$env:AI_INDEX_PATH = 'runs/demo-qdrant'
+& $ContractPython manage.py backup-sqlite '..\demo.contract-backup.zip'
+& $ContractPython manage.py restore-sqlite '..\demo.contract-backup.zip' '.\restored-demo'
+```
+
+백업은 원본·증빙을 담은 SQLite DB와 존재하는 분석 저장소를 함께 복사합니다. 복원 명령은 ZIP의 파일 경로·크기·체크섬과 SQLite 읽기 상태를 검사하고 새 폴더에 복원합니다. ZIP에는 계약과 계정 데이터가 포함되므로 접근 권한이 있는 저장 위치에서 관리하세요. 다른 컴퓨터에서 복원한 폴더로 앱을 시작하는 명령은 [HANDOFF.md](HANDOFF.md)에 있습니다.
+
+### 운영 DB
 
 제품 DB에서 `ENABLE_DEMO=0`을 사용하고 초기 관리자 계정은 `python manage.py create-user <name> admin`으로 만듭니다. 앱의 **설정**에서 역할이 지정된 계정과 계약별 접근을 관리합니다. PostgreSQL을 사용할 때는 `python -m pip install -r requirements-postgres.txt`를 실행하고 `DATABASE_URL`에 PostgreSQL 연결을 설정한 뒤 `python manage.py upgrade`를 실행합니다.
 

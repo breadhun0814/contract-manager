@@ -22,12 +22,37 @@ from sqlalchemy.engine import make_url
 
 from api import create_app
 from calendar_export import render_schedule
+from clause_links import ClauseLinks
 from deadlines import calculate
 from documents import parse
+from evidence import guarded_candidates
 from manage import create_user, purge, seed
 from store import configure, evidence_files, jobs, obligations, sessions, transaction, versions
 
 class DeadlineTests(unittest.TestCase):
+    def test_named_actor_and_exemption_keep_temporal_evidence_scoped(self):
+        hits = [
+            {"id": 1, "text": "도로 담당자는 2065-01-16까지 배수 상황표를 발송한다."},
+            {"id": 2, "text": "경비 담당자는 2065-01-28까지 배수 상황표를 발송한다."},
+        ]
+        explicit = guarded_candidates("경비 담당자가 배수 상황표를 발송하는 기한은?", hits)
+        self.assertEqual([(offer["id"], offer["quote"]) for offer in explicit], [(2, "2065-01-28까지")])
+        self.assertEqual(guarded_candidates("하역 담당자가 배수 상황표를 발송하는 기한은?", hits), [])
+        self.assertEqual(guarded_candidates("발송 의무가 면제된 대상의 배수 상황표 기한은?", hits), [])
+        self.assertEqual(guarded_candidates("배수 상황표 발송 기한은?", hits), [])
+
+    def test_calendar_date_question_defers_without_an_absolute_date(self):
+        relative = {"id": 1, "text": "관리실은 열쇠 수령 후 4영업일 이내 정류장 열쇠를 반납한다."}
+        fixed = {"id": 2, "text": "관리실은 2063-02-07까지 정류장 열쇠를 반납한다."}
+        question = "정류장 열쇠를 반납해야 하는 달력 날짜는?"
+        self.assertEqual(guarded_candidates(question, [relative]), [])
+        self.assertEqual([offer["quote"] for offer in guarded_candidates(question, [fixed])],
+                         ["2063-02-07까지"])
+        damaged = {"id": 3, "text": fixed["text"].replace("2063-02-07", "2063-02-29")}
+        self.assertEqual(guarded_candidates(question, [damaged]), [])
+        self.assertEqual([offer["quote"] for offer in
+                          guarded_candidates("정류장 열쇠 반납 기한은?", [relative])], ["4영업일 이내"])
+
     def test_calendar_text_escapes_and_folds_utf8(self):
         row = {"id":3,"title":"가상 계약, 설명;\n이번 회차","action":"보고서 제출" * 20,
                "date":"2033-05-15","progress":"todo","explanation":"원문에 명시"}
@@ -213,6 +238,61 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(due["refs"][0]["quote"], payment)
         self.assertEqual(self.post(ask, month, self.other).status_code, 404)
 
+    def test_invalid_span_batch_retries_each_paragraph(self):
+        class SingleParagraphModel(SimulatedModel):
+            def generate(self, prompt):
+                blocks = json.loads(prompt.rsplit("\n", 1)[1])
+                if len(blocks) > 1:
+                    return "잘못된 묶음 응답"
+                if blocks[0]["id"] != 1:
+                    return '{"obligations":[]}'
+                result = json.loads(super().generate(prompt))
+                result["obligations"][0]["action"] = "대금을 지급한다."
+                return json.dumps(result, ensure_ascii=False)
+
+        version = self.upload_version("retry-spans.txt", (self.raw + "\n인수증 사본은 목록에 표시한다.").encode())
+        options = {"provider": "local", "ready": True, "external": False}
+        with patch.dict(os.environ, AI_EXTRACTION_MODE="spans"), patch(
+                "ai_routes.provider", return_value=SingleParagraphModel()), patch(
+                "ai_routes.settings", return_value=options):
+            result = self.post(f"/versions/{version}/analyze", {})
+        self.assertEqual(result.status_code, 200, result.text)
+        detail = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]
+        self.assertEqual(detail["job"]["details"]["issue_count"], 0)
+        self.assertEqual(detail["job"]["details"]["retry_batches"], 1)
+        self.assertEqual(detail["job"]["details"]["recovered_batches"], 1)
+        obligation, = detail["obligations"]
+        self.assertEqual(obligation["data"]["refs"][0]["quote"], self.raw)
+        self.assertTrue(obligation["data"]["prompt"].endswith("-retry1"))
+
+        many = "\n".join(f"가상 조항 {index}에는 첨부물 목록을 기록한다." for index in range(18))
+        limited = self.upload_version("bounded-retry.txt", many.encode())
+        with patch.dict(os.environ, AI_EXTRACTION_MODE="spans"), patch(
+                "ai_routes.provider", return_value=SingleParagraphModel()), patch(
+                "ai_routes.settings", return_value=options):
+            self.assertEqual(self.post(f"/versions/{limited}/analyze", {}).status_code, 502)
+        failed = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]["job"]
+        self.assertEqual(failed["details"]["retry_batches"], 8)
+        self.assertEqual(failed["details"]["recovered_batches"], 0)
+        self.assertEqual(failed["details"]["issue_count"], 9)
+
+    def test_unquoted_model_exception_is_rejected_for_span_extraction(self):
+        class UnfoundedException(SimulatedModel):
+            def generate(self, prompt):
+                response = json.loads(super().generate(prompt))
+                response["obligations"][0]["action"] = "대금을 지급한다."
+                response["obligations"][0]["exception"] = "가상으로 지어낸 예외"
+                return json.dumps(response, ensure_ascii=False)
+
+        with patch.dict(os.environ, AI_EXTRACTION_MODE="spans"), patch(
+                "ai_routes.provider", return_value=UnfoundedException()), patch(
+                "ai_routes.settings", return_value={"provider":"local", "ready":True, "external":False}):
+            result = self.post(f"/versions/{self.version}/analyze", {})
+        self.assertEqual(result.status_code, 502)
+        item, = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"]
+        self.assertEqual(item["obligations"], [])
+        self.assertEqual(item["job"]["details"]["issues"][0]["stage"], "evidence")
+
     def test_no_model_and_no_external_consent(self):
         path = f"/versions/{self.version}/analyze"
         self.assertEqual(self.post(path,{}).status_code,503)
@@ -354,6 +434,17 @@ class WorkflowTests(unittest.TestCase):
         old = self.make_approved(self.version, self.base)
         raw = "구매자는 2032-03-07까지 대금을 지급한다."
         version = self.upload_version("replacement.txt", raw.encode())
+        uncertain = self.post(f"/versions/{version}/obligations", {**self.base,
+            "action":"갱신 대금 검토", "exception":"면제 기준 확인 필요", "refs":[{"id":1,"quote":raw}],
+            "previous_id":old["id"], "rule":{"kind":"fixed","date":"2032-03-07"}})
+        uncertain.raise_for_status()
+        blocked = self.post(f"/obligations/{uncertain.json()['id']}/review", {
+            "revision":1, "state":"approved", "replace_previous":True, "note":"검토 중",
+            "confirm_clause_qualifiers":True,
+        })
+        self.assertEqual(blocked.status_code, 409)
+        self.assertEqual([row["date"] for row in self.client.get("/api/agenda", headers=self.owner).json()],
+                         ["2032-02-29"])
         new = self.post(f"/versions/{version}/obligations", {**self.base,
             "refs": [{"id": 1, "quote": raw}], "previous_id": old["id"],
             "rule": {"kind": "fixed", "date": "2032-03-07"}}).json()["id"]
@@ -422,9 +513,17 @@ class WorkflowTests(unittest.TestCase):
         by_id = {row["id"]:row for row in result.json()}
         self.assertIn("기한 미정", by_id[queued["id"]]["reasons"])
         self.assertIn("조건 충족 확인 필요", by_id[queued["id"]]["reasons"])
+        self.assertEqual(by_id[queued["id"]]["review_types"], ["deadline", "qualifier"])
         self.assertIn("의무 주체 확인", by_id[queued["id"]]["reasons"])
         self.assertIn("승인 대기", by_id[candidate]["reasons"])
+        self.assertEqual(by_id[candidate]["review_types"], [])
         self.assertEqual(self.client.get("/api/review-queue", headers=self.other).json(), [])
+        question = {"text": "기한 미정인 의무는?"}
+        ask = f"/versions/{self.version}/ask"
+        pending, = self.post(ask, question).json()["items"]
+        self.assertEqual(pending["action"], "증표 전달")
+        self.assertEqual(pending["refs"][0]["quote"], self.raw)
+        self.assertEqual(self.post(ask, question, self.other).status_code, 404)
 
     def test_qualifier_marker_outside_quote_requires_audited_review(self):
         raw = self.raw + " 다만 면제 대상은 지급 의무에서 제외한다."
@@ -444,6 +543,129 @@ class WorkflowTests(unittest.TestCase):
             result.raise_for_status()
             self.assertTrue(result.json()["history"][-1]["clause_qualifiers_checked"])
             self.assertEqual(result.json()["revision"], 2)
+
+    def test_cross_article_qualifiers_are_version_scoped_and_linkable(self):
+        payment = "제4조 (지급) 구매자는 2032-02-29까지 대금을 지급한다. 제9조의2를 따른다."
+        reverse = "제8조 (면제) 제4조에도 불구하고 면제 대상은 지급 의무에서 제외한다."
+        forward = "보류 통지를 받은 경우에만 지급 일정을 다시 확인한다."
+        raw = "\n".join((payment, "제7조 (기타) 보존 요청 시 제외한다.", reverse,
+                         "제9조의2 (보류)", forward, "제10조 (기타) 제14조에만 적용한다."))
+        version = self.upload_version("cross.txt", raw.encode())
+        draft = {**self.base, "refs": [{"id": 1, "quote": payment}]}
+        item = self.post(f"/versions/{version}/obligations", draft)
+        item.raise_for_status()
+        identifier = item.json()["id"]
+        detail_url = f"/api/contracts/{self.contract}"
+        detail = self.client.get(detail_url, headers=self.owner).json()["versions"][0]["obligations"][0]
+        self.assertEqual([candidate["id"] for candidate in detail["clause_candidates"]], [3, 5])
+        self.assertEqual(self.client.get(detail_url, headers=self.other).status_code, 404)
+        queue = self.client.get("/api/review-queue", headers=self.owner).json()
+        self.assertIn("다른 조항의 조건·예외 후보 2건", queue[0]["reasons"])
+        approve = f"/obligations/{identifier}/review"
+        self.assertEqual(self.post(approve, {"state": "approved", "revision": 1, "note": "확인"}).status_code, 409)
+        save = self.client.put(f"/api/obligations/{identifier}", headers=self.owner, json={
+            **draft, "revision": 1, "refs": [*draft["refs"], {"id": 3, "quote": reverse}, {"id": 5, "quote": forward}],
+        })
+        save.raise_for_status()
+        approved = self.post(approve, {"state": "approved", "revision": 2, "note": "제8조 및 제9조의2 확인",
+                                       "confirm_clause_qualifiers": True})
+        approved.raise_for_status()
+        self.assertEqual([ref["id"] for ref in approved.json()["data"]["refs"]], [1, 3, 5])
+        separate = self.post(f"/versions/{version}/obligations", {**draft, "action": "별도 지급"})
+        separate.raise_for_status()
+        skipped = self.post(f"/obligations/{separate.json()['id']}/review", {
+            "state": "approved", "revision": 1, "note": "별도 지급에는 제8조와 제9조의2를 적용하지 않음",
+            "confirm_clause_qualifiers": True,
+        })
+        skipped.raise_for_status()
+        self.assertEqual(skipped.json()["history"][-1]["unlinked_clause_candidates"], [3, 5])
+        next_version = self.upload_version("cross-v2.txt", payment.encode())
+        self.post(f"/versions/{next_version}/obligations", draft).raise_for_status()
+        latest = self.client.get(detail_url, headers=self.owner).json()["versions"][0]["obligations"][0]
+        self.assertEqual(latest["clause_candidates"], [])
+
+        # OCR blocks arrive after embedded-text blocks even when their pages come first.
+        mixed = ClauseLinks([
+            {"id": 1, "page": 1, "box": [0, 12, 100, 30], "text": payment},
+            {"id": 2, "page": 3, "box": [0, 12, 100, 30], "text": forward},
+            {"id": 3, "page": 2, "box": [0, 12, 100, 30], "text": "제9조의2 (보류)"},
+        ])
+        self.assertEqual([candidate["id"] for candidate in mixed.candidates(draft["refs"])], [2])
+
+    def test_named_clause_references_require_an_unambiguous_title(self):
+        lines = [
+            "제4조 (대금 지급) 구매자는 대금을 지급한다. 「지급 보류」에 따른다.",
+            "【지급 보류】",
+            "검수 결과가 확인된 경우에만 대금을 지급한다.",
+            "제8조 (입금 제외) ‘대금 지급’에도 불구하고 면제 대상은 제외한다.",
+            "제9조 (동일 제목) 반환이 예외다.",
+            "제10조 (동일 제목) 수리가 예외다.",
+            "제11조 (일반) ‘동일 제목’을 적용한다.",
+            "제12조 (무관) ‘지급 보류’라는 표현을 문서에 기록한다.",
+        ]
+        blocks, _ = parse("named.txt", "\n".join(lines).encode())
+        links = ClauseLinks(blocks)
+        self.assertEqual([item["id"] for item in links.candidates([{"id": 1}])], [3, 4])
+        self.assertEqual(links.candidates([{"id": 7}]), [])
+        self.assertEqual(links.candidates([{"id": 8}]), [])
+        version = self.upload_version("named.txt", "\n".join(lines).encode())
+        response = self.post(f"/versions/{version}/obligations",
+                             {"action": "동일 제목 적용 검토", "refs": [{"id": 7, "quote": lines[6]}]})
+        response.raise_for_status()
+        entry = next(row for row in self.client.get("/api/review-queue", headers=self.owner).json()
+                     if row["id"] == response.json()["id"])
+        self.assertIn("제목 중복으로 원문 대조 필요 · 「동일 제목」", entry["reasons"])
+        self.assertEqual(entry["review_types"], ["qualifier", "deadline"])
+        self.assertEqual(self.post(f"/obligations/{response.json()['id']}/review",
+                                   {"state": "approved", "revision": 1, "note": "확인 전"}).status_code, 409)
+        plain = "\n".join((
+            "제1조（정산 지침） 구매자는 지급한다. ‘반품 조정’에서 규정한 경우를 따른다.",
+            "제2조. 반품 조정",
+            "구매자 과실이 확인된 경우에는 지급을 조정한다.",
+        ))
+        formatted, _ = parse("plain.txt", plain.encode())
+        self.assertEqual([item["id"] for item in ClauseLinks(formatted).candidates([{"id": 1}])], [3])
+
+    def test_exception_review_controls_publication_and_keeps_occurrence_history(self):
+        raw = "운영사는 2032-01-31부터 매월 보고한다. 다만 면제 대상은 제외한다."
+        version = self.upload_version("exception-recurring.txt", raw.encode())
+        payload = {"party": "운영사", "action": "매월 보고", "exception": "면제 대상은 제외한다.",
+                   "rule": {"kind": "monthly", "start": "2032-01-31", "count": 2, "short_month": "last"},
+                   "refs": [{"id": 1, "quote": raw}]}
+        route = f"/versions/{version}/obligations"
+        preview = self.post(route + "/preview", payload)
+        preview.raise_for_status()
+        self.assertEqual(preview.json()["explanation"], "예외 적용 여부 확인 필요")
+        created = self.post(route, {**payload, "exception_status": "not_applicable"})
+        created.raise_for_status()
+        path = f"/obligations/{created.json()['id']}"
+        approve = {"state": "approved", "note": "원문 대조", "confirm_clause_qualifiers": True}
+        result = self.post(path + "/review", {**approve, "revision": 1})
+        result.raise_for_status()
+        result = self.post(path + "/progress", {"state": "done", "revision": result.json()["revision"],
+                           "occurrence": "2032-01-31", "note": "보고 확인", "evidence": "가상 전표"})
+        result.raise_for_status()
+        for status in ("applies", "not_applicable"):
+            revised = self.client.put("/api" + path, headers=self.owner, json={
+                **payload, "revision": result.json()["revision"], "exception_status": status})
+            revised.raise_for_status()
+            before = self.client.get("/api/agenda", headers=self.owner).json()
+            self.assertEqual(bool(before[0]["date"]), status == "applies")
+            result = self.post(path + "/review", {**approve, "revision": revised.json()["revision"]})
+            result.raise_for_status()
+            schedule = result.json()["schedule"]
+            if status == "applies":
+                self.assertEqual(schedule["dates"], [])
+                self.assertEqual(schedule["explanation"], "예외 적용으로 일정 미등록")
+                entry, = self.client.get("/api/agenda", headers=self.owner).json()
+                self.assertEqual(entry["status"], "예외로 일정 제외")
+                self.assertNotIn("DTSTART", self.client.get("/api/agenda.ics", headers=self.owner).text)
+                ask = f"/versions/{version}/ask"
+                exclusions, = self.post(ask, {"text": "예외로 일정에서 제외된 의무는?"}).json()["items"]
+                self.assertEqual(exclusions["reason"], schedule["explanation"])
+                self.assertEqual(exclusions["refs"][0]["quote"], raw)
+                self.assertEqual(self.post(ask, {"text": "기한 미정인 의무는?"}).json()["items"], [])
+        self.assertEqual(schedule["occurrences"], {"2032-01-31": "done", "2032-02-29": "todo"})
 
     def test_timezone_and_compound_events(self):
         raw = "운영자는 2032-02-29 22:30 UTC까지 접근 내역을 전달한다."
@@ -618,6 +840,18 @@ class WorkflowTests(unittest.TestCase):
         confirmed = self.post(route,{**review,"confirm_ocr_numbers":True})
         self.assertEqual(confirmed.status_code,200,confirmed.text)
         self.assertIs(confirmed.json()["history"][-1]["ocr_numbers_checked"],True)
+        corrected_text = "Fictional payment due 2032-02-29. Checked."
+        corrected = self.post(f"/versions/{version}/ocr/1/corrections",
+                              {"text": corrected_text, "reason": "가상 원본 대조"})
+        corrected.raise_for_status()
+        corrected_draft = self.post(f"/versions/{version}/obligations", {
+            **self.base, "action": "보정 원문 대조",
+            "refs": [{"id": 1, "quote": corrected_text, "correction_id": corrected.json()["id"]}],
+        })
+        corrected_draft.raise_for_status()
+        corrected_review = f"/obligations/{corrected_draft.json()['id']}/review"
+        self.assertEqual(self.post(corrected_review, review).status_code, 409)
+        self.post(corrected_review, {**review, "confirm_ocr_numbers": True}).raise_for_status()
 
     def test_admin_scope_and_purge(self):
         with transaction(self.engine) as connection:

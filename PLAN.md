@@ -6,6 +6,7 @@
 | 2 | 로컬 모델, Qdrant 검색, LangGraph 영속 검토, 새 버전 변경 대조 | 실제 모델과 가상 모델을 구분해 API·브라우저 검증 |
 | 3 | 합성 데이터 분리, CPU 및 GPU LoRA, 기한과 근거 비교 평가 | 학습 로그, 독립 시험과 실패 결과 보존 |
 | 4 | 한국어 OCR 보정, 달력 버전, 반복 회차와 증빙, PostgreSQL 이전 | Windows와 SQLite·PostgreSQL에서 통합 테스트 |
+| 5 | 문단 간 조건·예외, 예외 적용과 기한, 원문·보정 검색, 로컬 분석 재시도 | 버전·권한 격리, 반복 이행 이력, OCR 원본 대조, 새 합성 계약 GPU 시험 |
 
 실행한 검사와 미검증 사항은 [실행 확인 기록](evaluation/VERIFICATION.md)과 [HANDOFF.md](HANDOFF.md)에 있습니다.
 

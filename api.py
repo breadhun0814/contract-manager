@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from calendar_export import render_schedule
+from clause_links import ClauseLinks, QUALIFIER_MARKER
 from deadlines import ZONES, calculate, contains_date, resolve_time
 from documents import MAX_BYTES, citations, parse
 from http_limits import RequestLimit
@@ -61,6 +62,7 @@ class Draft(BaseModel):
     condition: str = ""
     condition_confirmed: bool = False
     exception: str = ""
+    exception_status: Literal["unreviewed", "not_applicable", "applies"] = "unreviewed"
     deadline_text: str = ""
     assignee: str = ""
     reason: str = ""
@@ -91,21 +93,27 @@ class Transition(BaseModel):
     confirm_clause_qualifiers: bool = False
 
 
-QUALIFIER_MARKER = re.compile(r"다만|예외|제외한다|제외한다는|경우에?만|경우에는|(?:완료|확인|접수|성립)되면|(?:한|된|있을|없을)\s+때(?:에만|에는)")
-
-
-def qualifier_reasons(data, blocks):
+def qualifier_reasons(data, links, candidates):
     reasons = []
     if data.get("condition", "").strip():
         reasons.append("조건 원문 대조")
     if data.get("exception", "").strip():
         reasons.append("예외 원문 대조")
     if not reasons:
-        refs = {ref["id"]: ref["quote"] for ref in data["refs"]}
-        if any(QUALIFIER_MARKER.search(text) for block in blocks if block["id"] in refs
-               for text in (block["text"], refs[block["id"]])):
+        if any(QUALIFIER_MARKER.search(text) for ref in data["refs"]
+               for text in (links.blocks.get(ref["id"], {}).get("text", ""), ref["quote"])):
             reasons.append("인용 문단의 조건·예외 표현 확인")
+    if candidates:
+        reasons.append(f"다른 조항의 조건·예외 후보 {len(candidates)}건")
+    if ambiguous := links.ambiguous_titles(data["refs"]):
+        reasons.append("제목 중복으로 원문 대조 필요 · " + ", ".join(f"「{title}」" for title in ambiguous))
     return reasons
+
+
+def summarize_obligation(item, links):
+    candidates = links.candidates(item["data"]["refs"])
+    return {**item, "qualifier_reasons": qualifier_reasons(item["data"], links, candidates),
+            "clause_candidates": candidates}
 
 class Progress(BaseModel):
     revision: int
@@ -226,10 +234,14 @@ def plan(data):
         "version": CALENDAR["version"] + "-" + hashlib.sha256(str(holidays).encode()).hexdigest()[:12]}
     rule = data["rule"]
     condition = data["condition"].strip()
-    anchors = set()
-    if rule["kind"] == "relative":
-        anchors = ({rule.get("event")} if rule.get("event_policy", "single") == "single" else set(rule["event_options"]))
-    if condition and not data.get("condition_confirmed") and condition not in anchors:
+    exception = data.get("exception", "").strip()
+    exception_status = data.get("exception_status", "unreviewed")
+    anchors = required_events(rule)
+    if exception and exception_status == "applies":
+        dates, reason = [], "예외 적용으로 일정 미등록"
+    elif exception and exception_status != "not_applicable":
+        dates, reason = [], "예외 적용 여부 확인 필요"
+    elif condition and not data.get("condition_confirmed") and condition not in anchors:
         dates, reason = [], "조건 충족 확인 필요"
     else:
         try:
@@ -244,9 +256,19 @@ def plan(data):
         source = {"date": dates[0], "time": local_time, "zone": zone, "utc": utc.isoformat()}
         seoul = utc.astimezone(SEOUL)
         dates, local_time = [seoul.date().isoformat()], seoul.strftime("%H:%M")
+    schedule_status = "published" if dates else "pending"
+    if exception and exception_status == "applies":
+        schedule_status = "exception_applies"
     return {"dates": dates, "explanation": reason, "calendar": calendar, "kind": rule["kind"],
-            "local_time": local_time, "source_time": source,
+            "local_time": local_time, "source_time": source, "schedule_status": schedule_status,
             "published": {key: data[key] for key in ("action", "assignee", "refs")}}
+
+def required_events(rule):
+    if rule["kind"] != "relative":
+        return set()
+    return ({rule.get("event")} if rule.get("event_policy", "single") == "single"
+            else set(rule["event_options"]))
+
 
 def occurrences(row):
     schedule = row["schedule"]
@@ -512,8 +534,8 @@ def create_app(engine=None):
                 items = connection.execute(select(obligations).where(
                     obligations.c.version_id == row["id"]).order_by(obligations.c.id)).mappings()
                 job = connection.execute(select(jobs).where(jobs.c.version_id == row["id"])).mappings().first()
-                result.append({**row, "obligations": [
-                    {**item, "qualifier_reasons": qualifier_reasons(item["data"], row["blocks"])} for item in items],
+                links = ClauseLinks(row["blocks"])
+                result.append({**row, "obligations": [summarize_obligation(item, links) for item in items],
                                "job": dict(job) if job else None})
             return {**contract, "versions": result}
 
@@ -613,7 +635,7 @@ def create_app(engine=None):
                       min(page.bbox[2], x1 + 15), min(page.bbox[3], bottom + 14))
             if bounds[2] - bounds[0] > 1500 or bounds[3] - bounds[1] > 400:
                 raise HTTPException(422, "미리보기 크기 제한을 넘었습니다.")
-            image = page.crop(bounds).to_image(resolution=108)
+            image = page.crop(bounds).to_image(resolution=160 if block.get("source") == "ocr" else 108)
             image.draw_rect(block["box"], fill=(218, 247, 218, 85), stroke="#277a57")
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
@@ -735,6 +757,9 @@ def create_app(engine=None):
                 checked(row["data"], version, connection, item_id=identifier)
                 if former["state"] == "superseded":
                     former = None
+                elif (row["data"].get("exception", "").strip()
+                      and row["data"].get("exception_status", "unreviewed") == "unreviewed"):
+                    raise HTTPException(409, "새 의무의 예외 적용 여부를 확인한 뒤 이전 일정을 대체하세요.")
             if row["state"] == data.state and not former:
                 prior_event = row["history"][-1]
                 same_request = (data.revision == row["revision"] - 1 and prior_event["action"] == data.state
@@ -750,17 +775,22 @@ def create_app(engine=None):
                 raise HTTPException(409, "게시된 일정이 있는 승인 의무만 종료할 수 있습니다.")
             if row["progress"] == "done" and data.state != "retired":
                 raise HTTPException(409, "완료한 의무는 다시 연 후 검토하세요.")
-            if (data.state == "approved" and qualifier_reasons(row["data"], version["blocks"])
-                    and not data.confirm_clause_qualifiers):
-                raise HTTPException(409, "인용 원문에서 조건·예외의 적용 여부를 확인한 뒤 승인하세요.")
+            qualifier_candidates = []
+            if data.state == "approved":
+                links = ClauseLinks(version["blocks"])
+                qualifier_candidates = links.candidates(row["data"]["refs"])
+                if not data.confirm_clause_qualifiers and qualifier_reasons(row["data"], links, qualifier_candidates):
+                    raise HTTPException(409, "연결된 원문과 관련 조항에서 조건·예외의 적용 여부를 확인한 뒤 승인하세요.")
             schedule = (plan(row["data"]) if data.state == "approved"
                         else row["schedule"] if data.state in ("review", "retired") else {})
             if (data.state == "approved" and schedule.get("dates") and not data.confirm_ocr_numbers
-                    and any(ref.get("source") == "ocr" for ref in row["data"]["refs"])):
+                    and any(ref.get("source") in ("ocr", "ocr_corrected") for ref in row["data"]["refs"])):
                 raise HTTPException(409, "원본 PDF에서 OCR 인식 날짜와 숫자를 확인한 뒤 승인하세요.")
             progress = row["progress"]
             if data.state == "approved" and schedule["kind"] == "monthly":
-                previous = occurrences(row)
+                previous = {event["occurrence"]: event["action"] for event in row["history"]
+                            if event.get("kind") == "progress" and event.get("occurrence")}
+                previous.update(occurrences(row))
                 schedule["occurrences"] = {day: previous.get(day, "todo") for day in schedule["dates"]}
                 progress = occurrence_summary(schedule["occurrences"])
             audit = change(user, data.state, data.note)
@@ -768,6 +798,8 @@ def create_app(engine=None):
                 audit["ocr_numbers_checked"] = True
             if data.state == "approved" and data.confirm_clause_qualifiers:
                 audit["clause_qualifiers_checked"] = True
+                if qualifier_candidates:
+                    audit["unlinked_clause_candidates"] = [candidate["id"] for candidate in qualifier_candidates]
             if former:
                 audit["previous_id"] = former["id"]
                 update(connection, former, former["revision"],
@@ -858,6 +890,8 @@ def create_app(engine=None):
             for day in row["schedule"]["dates"] or [None]:
                 progress = by_date.get(day, row["progress"])
                 status = "기한 미정" if day is None else "확정일"
+                if row["schedule"].get("schedule_status") == "exception_applies":
+                    status = "예외로 일정 제외"
                 if day and progress != "done":
                     if day < today or (day == today and local_time and local_time < current.strftime("%H:%M")):
                         status = "기한 초과"
@@ -883,13 +917,17 @@ def create_app(engine=None):
         with engine.connect() as connection:
             user = identity(connection, request)
             result = []
-            targets = select(obligations, versions.c.number, versions.c.blocks, contracts.c.id.label("contract_id"), contracts.c.info).join(
+            targets = select(obligations, versions.c.number, contracts.c.id.label("contract_id"), contracts.c.info).join(
                 versions, obligations.c.version_id == versions.c.id).join(
                 contracts, versions.c.contract_id == contracts.c.id).where(
                 scope(user), obligations.c.state.in_(("candidate", "review", "approved")),
                 obligations.c.progress != "done")
             rows = [dict(row) for row in connection.execute(targets).mappings()]
             by_obligation = {}
+            pending_versions = targets.with_only_columns(obligations.c.version_id).where(
+                obligations.c.state.in_(("candidate", "review")))
+            version_links = {identifier: ClauseLinks(blocks) for identifier, blocks in connection.execute(
+                select(versions.c.id, versions.c.blocks).where(versions.c.id.in_(pending_versions)))}
             for row in rows:
                 data = row["data"]
                 if data["party"].strip() and data["rule"]["kind"] == "fixed" and data["rule"].get("date"):
@@ -898,13 +936,35 @@ def create_app(engine=None):
             for row in rows:
                 data = row["data"]
                 reasons = []
+                review_types = []
                 if row["state"] in ("candidate", "review"):
                     reasons.append("승인 대기")
-                    reasons.extend(qualifier_reasons(data, row["blocks"]))
+                    if links := version_links.get(row["version_id"]):
+                        qualifiers = qualifier_reasons(data, links, links.candidates(data["refs"]))
+                        if qualifiers:
+                            reasons.extend(qualifiers)
+                            review_types.append("qualifier")
+                    if data["rule"]["kind"] == "unknown":
+                        review_types.append("deadline")
+                        reasons.append("기한 정책 확인")
+                    elif required_events(data["rule"]) - data["events"].keys():
+                        review_types.append("deadline")
+                        reasons.append("선행 사건 발생일 확인")
+                    if (data["rule"]["kind"] != "unknown"
+                            and any(ref.get("source") in ("ocr", "ocr_corrected") for ref in data["refs"])):
+                        review_types.append("ocr")
+                        reasons.append("원본 PDF의 날짜·숫자 대조")
                     if note := data.get("reason", "").strip():
                         reasons.append(note)
-                elif not row["schedule"].get("dates"):
+                elif not row["schedule"].get("dates") and not (
+                        data.get("exception", "").strip() and data.get("exception_status") == "applies"):
                     reasons.extend(("기한 미정", row["schedule"].get("explanation", "기한 정책 확인 필요")))
+                    review_types.append("deadline")
+                    if data.get("condition") or data.get("exception"):
+                        review_types.append("qualifier")
+                elif data.get("exception", "").strip() and data.get("exception_status", "unreviewed") == "unreviewed":
+                    reasons.append("기존 승인 일정의 예외 적용 여부 확인")
+                    review_types.append("qualifier")
                 if not data["party"].strip():
                     reasons.append("의무 주체 확인")
                 if not data["assignee"].strip():
@@ -916,7 +976,7 @@ def create_app(engine=None):
                     result.append({"key": f"obligation-{row['id']}", "contract_id": row["contract_id"],
                                    "version_id": row["version_id"], "version":row["number"], "id": row["id"],
                                    "title": row["info"]["title"], "action": data["action"], "reasons": reasons,
-                                   "state": row["state"]})
+                                   "state": row["state"], "review_types": review_types})
             pending_jobs = select(jobs, versions.c.number, contracts.c.id.label("contract_id"), contracts.c.info).join(
                 versions, jobs.c.version_id == versions.c.id).join(
                 contracts, versions.c.contract_id == contracts.c.id).where(scope(user), jobs.c.state == "waiting")
@@ -928,7 +988,7 @@ def create_app(engine=None):
                 result.append({"key":f"job-{row['id']}", "contract_id": row["contract_id"],
                                "version_id": row["version_id"], "version":row["number"], "id":None,
                                "title":row["info"]["title"], "action":"모델 분석 검토", "reasons":reasons,
-                               "state":"waiting"})
+                               "state":"waiting", "review_types":["analysis"]})
             return sorted(result, key=lambda item: (item["title"], -item["version"], item["key"]))
 
     @app.get("/api/agenda.ics")

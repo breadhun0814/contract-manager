@@ -26,6 +26,8 @@ from store import jobs, now, obligations, transaction, versions
 
 LOCK = RLock()
 ANALYSIS_PROMPT_VERSION = PROMPT_VERSION + "-app-v3"
+SPAN_ANALYSIS_VERSION = SPAN_PROMPT_VERSION + "-retry1"
+MAX_SPAN_RETRY_BATCHES = 8
 PARSED = ("parsed", "parsed_ocr")
 
 def analysis_prompt(blocks):
@@ -39,6 +41,8 @@ class Analysis(TypedDict, total=False):
     validated: list[dict]
     issues: list[dict]
     model: str
+    retry_batches: int
+    recovered_batches: int
 
 class Analyze(BaseModel):
     consent: bool = False
@@ -207,11 +211,9 @@ def register_ai(app, engine, version_for, checked, change):
             with closing(QdrantClient(path=os.getenv("AI_INDEX_PATH", "runs/qdrant"))) as client:
                 index(client, collection(version, model), version, blocks, model)
             return {}
-        def extract(_):
+        def extract_batches(batches):
             candidates, issues = [], []
-            batch_size = 2 if use_spans else 3
-            for offset in range(0, len(blocks), batch_size):
-                batch = blocks[offset:offset + batch_size]
+            for batch in batches:
                 block_ids = [block["id"] for block in batch]
                 prompt = span_prompt([{"id": block["id"], "text": block["text"]} for block in batch]) if use_spans else analysis_prompt(batch)
                 try:
@@ -230,12 +232,19 @@ def register_ai(app, engine, version_for, checked, change):
                         fields["refs"] = [{"id": block["id"], "quote": block["text"]}]
                         fields["reason"] = "입력 문단 전체를 연결했습니다. 정확한 근거와 조건을 검토하세요."
                     candidates.append({"data": fields, "blocks": block_ids})
+            return candidates, issues
+
+        def extract(_):
+            batch_size = 2 if use_spans else 3
+            candidates, issues = extract_batches(blocks[offset:offset + batch_size]
+                                                 for offset in range(0, len(blocks), batch_size))
             return {"candidates": candidates, "issues": issues, "model": model.name}
-        def verify(state):
+
+        def verify_candidates(candidates):
             from deadline_suggestions import hint
-            drafts, issues = [], list(state.get("issues", []))
+            drafts, issues = [], []
             with engine.connect() as connection:
-                for item in state["candidates"]:
+                for item in candidates:
                     try:
                         candidate = Draft.model_validate(item["data"]).model_dump(mode="json")
                         references = candidate["refs"]
@@ -243,7 +252,7 @@ def register_ai(app, engine, version_for, checked, change):
                             raise ValueError("근거가 모델에 전달한 문단 범위를 벗어났습니다.")
                         candidate = checked(candidate, version, connection)
                         if use_spans and any(candidate[key] and not any(candidate[key] in ref["quote"] for ref in candidate["refs"])
-                                             for key in ("party", "action", "condition", "deadline_text")):
+                                             for key in ("party", "action", "condition", "deadline_text", "exception")):
                             raise ValueError("추출 내용이 인용한 원문 구절과 일치하지 않습니다.")
                         if use_spans and candidate["rule"]["kind"] == "unknown":
                             proposed = hint(candidate["deadline_text"])
@@ -257,7 +266,28 @@ def register_ai(app, engine, version_for, checked, change):
                         drafts.append(candidate)
                     except ValueError as error:
                         issues.append({"blocks": item["blocks"], "stage": "evidence", "error": type(error).__name__})
-            return {"validated": drafts, "issues": issues}
+            return drafts, issues
+
+        def verify(state):
+            drafts, issues = verify_candidates(state["candidates"])
+            issues = [*state.get("issues", []), *issues]
+            retry_batches = []
+            recovered_batches = 0
+            if use_spans:
+                by_id = {block["id"]: block for block in blocks}
+                retry_batches = list(dict.fromkeys(tuple(issue["blocks"]) for issue in issues
+                                                    if len(issue["blocks"]) > 1))[:MAX_SPAN_RETRY_BATCHES]
+                for failed in retry_batches:
+                    candidates, extraction_issues = extract_batches([by_id[identifier]] for identifier in failed)
+                    recovered, evidence_issues = verify_candidates(candidates)
+                    if recovered:
+                        recovered_batches += 1
+                        issues = [issue for issue in issues if tuple(issue["blocks"]) != failed]
+                        drafts.extend(recovered)
+                        issues.extend(extraction_issues)
+                        issues.extend(evidence_issues)
+            return {"validated": drafts, "issues": issues, "retry_batches": len(retry_batches),
+                    "recovered_batches": recovered_batches}
         return graph_for(SqliteSaver(db), validate, prepare, extract, verify)
 
     def checkpoint():
@@ -286,7 +316,7 @@ def register_ai(app, engine, version_for, checked, change):
                 if version["state"] not in PARSED:
                     raise HTTPException(422, "OCR이 필요한 페이지를 먼저 처리하세요.")
                 use_spans = os.getenv("AI_EXTRACTION_MODE") == "spans"
-                prompt_version = SPAN_PROMPT_VERSION if use_spans else ANALYSIS_PROMPT_VERSION
+                prompt_version = SPAN_ANALYSIS_VERSION if use_spans else ANALYSIS_PROMPT_VERSION
                 model_key = hashlib.sha256(str((model.name, getattr(model, "path", None), getattr(model, "adapter", None),
                                                getattr(model, "embedding_key", None))).encode()).hexdigest()
                 details = {"model": model.name, "prompt": prompt_version, "model_key": model_key}
@@ -303,7 +333,9 @@ def register_ai(app, engine, version_for, checked, change):
                         graph.invoke(None if snapshot.next else {}, config)
                     state = graph.get_state(config).values
                     candidates, issues = state["validated"], state["issues"]
-                    details = {**details, "issues": issues[:60], "issue_count": len(issues)}
+                    details = {**details, "issues": issues[:60], "issue_count": len(issues),
+                               "retry_batches": state.get("retry_batches", 0),
+                               "recovered_batches": state.get("recovered_batches", 0)}
                     if issues and not candidates:
                         raise HTTPException(502, "분석에서 확인 가능한 후보를 얻지 못했습니다. 원문과 모델 설정을 확인하세요.")
                     with transaction(engine) as connection:
@@ -422,6 +454,30 @@ def register_ai(app, engine, version_for, checked, change):
                 removed = sum(len(op["before"]) for op in ops)
                 return {"answer": f"v{older['number']} → v{version['number']} 문서 대조에서 새 문단 {len(changed)}개와 이전 문단 {removed}개가 변경 범위에 있습니다. 선택 버전의 관련 문단을 표시합니다.",
                         "refs": relevant[:10]}
+            question = data.text
+            affirmative = not any(word in question for word in ("아닌", "아니라", "제외하고"))
+            exception_query = (affirmative and "예외" in question and "일정" in question
+                               and any(word in question for word in ("제외", "빠진", "미등록")))
+            pending_query = (affirmative and "기한" in question
+                             and any(word in question for word in ("미정", "미확정", "확정되지")))
+            if exception_query or pending_query:
+                rows = connection.execute(select(obligations).where(
+                    obligations.c.version_id == identifier, obligations.c.state.in_(("approved", "review"))
+                ).order_by(obligations.c.id)).mappings()
+                items = []
+                for row in rows:
+                    schedule = row["schedule"]
+                    if not schedule or schedule.get("dates"):
+                        continue
+                    excluded = schedule.get("schedule_status") == "exception_applies"
+                    if excluded != exception_query:
+                        continue
+                    published = schedule.get("published") or (row["data"] if row["state"] == "approved" else None)
+                    if published:
+                        items.append({"date": None, "action": published["action"], "refs": published["refs"],
+                                      "reason": schedule.get("explanation", "기한 확인 필요")})
+                return {"items": items, "answer": ("승인 기록에서 조회했습니다." if items
+                                                    else "이 버전에는 해당하는 승인 의무가 없습니다.")}
             if "이번 달" in data.text and ("의무" in data.text or "지급" in data.text):
                 from datetime import datetime
                 from zoneinfo import ZoneInfo

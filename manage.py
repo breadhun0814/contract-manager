@@ -110,6 +110,11 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("upgrade")
     commands.add_parser("seed-demo")
+    backup = commands.add_parser("backup-sqlite", help="앱을 중지한 상태에서 로컬 저장소를 백업합니다.")
+    backup.add_argument("archive")
+    restore = commands.add_parser("restore-sqlite", help="검증한 백업을 새 폴더로 복원합니다.")
+    restore.add_argument("archive")
+    restore.add_argument("destination")
     move = commands.add_parser("migrate-sqlite")
     move.add_argument("path")
     reset = commands.add_parser("reset-demo")
@@ -121,6 +126,15 @@ def main():
     account.add_argument("name")
     account.add_argument("role", choices=["admin", "reviewer", "assignee", "viewer"])
     args = parser.parse_args()
+    if args.command in ("backup-sqlite", "restore-sqlite"):
+        from sqlite_snapshot import restore_local, snapshot_from_environment
+        try:
+            snapshot = (snapshot_from_environment(args.archive) if args.command == "backup-sqlite"
+                        else restore_local(args.archive, args.destination))
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        print(f"검증 대상 파일 {len(snapshot['files'])}개를 처리했습니다.")
+        return
     if args.command == "upgrade":
         command.upgrade(Config("alembic.ini"), "head")
         return

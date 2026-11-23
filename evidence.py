@@ -1,10 +1,15 @@
 """Pick an answer from bounded, verbatim source candidates."""
 import json
 import re
+from datetime import date
 from string import ascii_uppercase
 
 _TIME_QUESTION = re.compile(r"언제|기한|시한|마감|납기|일자|날짜|시점|기일|며칠|몇\s*(?:일|월|시)|기간|얼마\s*안")
-_CALENDAR_DATE = r"(?:[12]\d{3}[-./]\d{1,2}[-./]\d{1,2}|[12]\d{3}년\s*\d{1,2}월\s*\d{1,2}일)"
+_CALENDAR_REQUEST = re.compile(
+    r"(?:달력\s*(?:날짜|일자)|(?:실제|확정된|확정)\s*(?:날짜|일자)|"
+    r"(?:날짜|일자)로\s*(?:알려|정리|답해)|연\s*월\s*일로)"
+)
+_CALENDAR_DATE = r"(?<!\d)(?:[12]\d{3}[-./]\d{1,2}[-./]\d{1,2}|[12]\d{3}년\s*\d{1,2}월\s*\d{1,2}일)(?!\d)"
 _EXPRESSIONS = re.compile(
     rf"{_CALENDAR_DATE}(?:\s+(?:오전|오후)?\s*\d{{1,2}}(?::\d{{2}}|시(?:\s*\d{{1,2}}분)?)(?:\s*(?:UTC|KST))?)?"
     r"(?:\s*(?:까지|이전|이후))?"
@@ -18,15 +23,29 @@ GENERIC = set("""
 언제 기한 시한 마감 마감일 납기 일자 날짜 시점 기일 기간 제출 내야 해야 까지 뭐 몇일 며칠
 알려 찾아 확정 정해진 있다 있나 있는가 있나요 하나 하나요 주는가 하는가 언제인가 여부 처리
 확인 기록 업무 실시 수행 조항 계약 원문 의무 날일 할까 무슨 어떻게 문단 하는 하는지
+달력 실제 확정된 날짜로 일자로
 """.split())
 NON_DUTY = re.compile(
     r"권고|권장|선택형|예시|예에\s*불과|참고용|참고\s*자료|희망일|임의로|자유롭게|(?:할|해도)\s*수\s*있|"
     r"해도\s*된|명기되지|명시되지|지정되지|정해지지|확정되지|다루지\s*않|면제|우선\s*순위를?\s*정하지")
 DUTY = re.compile(r"기한|시한|마감|까지|이내|즉시|\d\s*일\s*안|해야\s*한|하여야|책임|의무|제출한|발송한|통지한|보관한")
+_ACTOR = re.compile(
+    r"(?<![가-힣])(?P<actor>"
+    r"[가-힣]{1,12}[ \t]+(?:담당자|책임자|관리자)|"
+    r"[가-힣]{2,16}(?:협의회|위원회|사업소|업체|담당자|책임자|관리자|센터|팀|실|부|반)|"
+    r"발주자|공급자|수급인|수탁자|위탁자|임차인|임대인|매수인|매도인|구매자|운영자|채권자|채무자|갑|을"
+    r")(?:은|는|이|가)(?![가-힣])"
+)
+_EXEMPT_SUBJECT = re.compile(r"면제(?:받은|된|\s*대상)|제외된\s*(?:경우|대상)|예외\s*적용\s*대상")
+
+
+def explicit_actors(text):
+    unquoted = re.sub(r"""[“”‘’"'「」]""", "", text)
+    return {re.sub(r"\s+", "", match["actor"]) for match in _ACTOR.finditer(unquoted)}
 
 
 def candidates(question, hits):
-    temporal = bool(_TIME_QUESTION.search(question))
+    temporal = bool(_TIME_QUESTION.search(question) or _CALENDAR_REQUEST.search(question))
     choices = []
     for block in hits:
         text = block["text"]
@@ -44,23 +63,42 @@ def candidates(question, hits):
 
 
 def guarded_candidates(question, hits):
-    temporal = bool(_TIME_QUESTION.search(question))
+    needs_calendar_date = bool(_CALENDAR_REQUEST.search(question))
+    temporal = needs_calendar_date or bool(_TIME_QUESTION.search(question))
     words = {word for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", question.casefold())
              if len(word := PARTICLE.sub("", token)) >= 2 and word not in GENERIC}
     if not words:
+        return []
+    if temporal and _EXEMPT_SUBJECT.search(question):
+        return []
+    actors = explicit_actors(question) if temporal else set()
+    if len(actors) > 1:
         return []
     offers = []
     for block in hits:
         for segment in ENDING.split(block["text"]):
             if (not any(word in segment.casefold() for word in words)
+                    or (actors and not actors.issubset(explicit_actors(segment)))
                     or (temporal and (NON_DUTY.search(segment) or not DUTY.search(segment)))):
                 continue
             span = {**block, "text": segment}
-            offers.extend(candidates(question, [span]))
+            offers.extend(offer for offer in candidates(question, [span])
+                          if not needs_calendar_date or valid_calendar_date(offer["quote"]))
     if temporal and len({offer["quote"] for offer in offers}) > 1:
         # More than one plausible date is a review case, even if both quotes are authentic.
         return []
     return offers[:10]
+
+
+def valid_calendar_date(quote):
+    found = re.search(_CALENDAR_DATE, quote)
+    if not found:
+        return False
+    try:
+        date(*(int(part) for part in re.findall(r"\d+", found.group())))
+    except ValueError:
+        return False
+    return True
 
 
 def choose_evidence(model, question, hits, *, guarded=True):

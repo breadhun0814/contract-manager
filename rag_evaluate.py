@@ -59,7 +59,7 @@ def main():
     parser.add_argument("--embed-model", required=True)
     parser.add_argument("--device", choices=["cpu","cuda"], default="cpu")
     parser.add_argument("--output", required=True)
-    parser.add_argument("--suite", choices=["selection","guard"], default="guard")
+    parser.add_argument("--suite", choices=["selection","guard","roles","calendar","parties"], default="guard")
     args = parser.parse_args()
     import torch
     torch.set_num_threads(4)
@@ -67,6 +67,12 @@ def main():
     tuned = LocalModel(args.model,args.adapter,device=args.device,embedding_path=args.embed_model)
     if args.suite == "guard":
         from rag_guard_holdout import CASES, DISTRACTORS
+    elif args.suite == "roles":
+        from rag_roles_holdout import CASES, DISTRACTORS
+    elif args.suite == "calendar":
+        from rag_calendar_holdout import CASES, DISTRACTORS
+    elif args.suite == "parties":
+        from rag_parties_holdout import CASES, DISTRACTORS
     else:
         from rag_holdout import CASES, DISTRACTORS
     documents = list(materialize(CASES, DISTRACTORS))
@@ -87,8 +93,8 @@ def main():
           "results":{"base_json_no_context":evaluate(base,indexed,"no_context",guarded=False),
                      "base_rag_json":evaluate(base,indexed,"json",guarded=False),
                      "base_rag_unguarded_choice":evaluate(base,indexed,"choice",guarded=False),
-                     "base_rag_choice":evaluate(base,indexed,"choice",guarded=args.suite=="guard"),
-                     "lora_rag_choice":evaluate(tuned,indexed,"choice",guarded=args.suite=="guard")}})
+                     "base_rag_choice":evaluate(base,indexed,"choice",guarded=args.suite!="selection"),
+                     "lora_rag_choice":evaluate(tuned,indexed,"choice",guarded=args.suite!="selection")}})
 
 if __name__ == "__main__":
     main()
