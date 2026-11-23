@@ -12,7 +12,10 @@ def main():
     with TemporaryDirectory() as directory:
         root = Path(directory).as_posix()
         env = dict(os.environ, DATABASE_URL=f"sqlite:///{root}/browser.sqlite",
-                   ENABLE_DEMO="1", AI_LOCAL_MODEL="", AI_ALLOW_OPENAI="0", PYTHONUTF8="1")
+                   ENABLE_DEMO="1", AI_ALLOW_OPENAI="0", PYTHONUTF8="1",
+                   AI_CHECKPOINT_PATH=root+"/graph.sqlite", AI_INDEX_PATH=root+"/qdrant")
+        if env.get("TEST_REAL_ANALYSIS") != "1":
+            env["AI_LOCAL_MODEL"] = ""
         for command in ("upgrade", "seed-demo"):
             subprocess.run([sys.executable, "manage.py", command], env=env, check=True)
         with socket.socket() as sock:

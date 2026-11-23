@@ -1,151 +1,154 @@
 # 계약 의무 관리
 
-법무팀과 계약 담당자가 계약 원문에서 이행 의무를 찾고 검토한 뒤 날짜와 증빙을 관리하는 로컬 프로그램입니다. 한국어 화면에서 계약상 의무 주체와 내부 담당자를 별도로 관리합니다.
+계약 담당자가 원문에서 의무와 기한을 확인하고 승인·이행을 기록하는 한국어 웹 앱입니다. 계약상 의무 주체와 내부 담당자를 별도로 관리합니다.
 
-## 데이터와 구조
+## Windows에서 실행
 
-React·TypeScript·Vite 화면과 FastAPI·Pydantic·SQLAlchemy 백엔드를 사용합니다. 로컬에는 SQLite를 사용하고 Alembic으로 스키마를 적용합니다. 원문 파일, SHA-256, 버전, 기록 시각, 인용과 문자 위치를 저장합니다. PDF의 문장 영역 좌표를 이용해 가능한 경우 이미지로 표시합니다. 완성된 프런트엔드는 FastAPI가 같은 주소에서 제공합니다.
-
-- `api.py`, `security.py`, `store.py`에 등록, 권한, 검토, 이행 API와 저장소가 있습니다.
-- `documents.py`, `deadlines.py`에 문서 파싱·근거 검증과 결정적 기한 계산이 있습니다.
-- `ai_routes.py`는 LangGraph 검토 중단·재개, Qdrant 검색, 제공자 동의와 오류 처리를 담당합니다.
-- `sample_data.py`는 가상 계약 8건의 샘플 분석을 제공합니다. [examples](examples/)에서 텍스트 원문과 정답을 내려받을 수 있습니다. 별도 학습 자료 `ml_data.py`는 수작업 표기한 합성 조항입니다.
-- `ml.py`는 지시형 LoRA 학습, 어댑터 추론 및 추출·RAG 비교를 실행합니다.
-
-## Windows PowerShell에서 실행
-
-Python 3.12와 Node.js 22.12 이상 및 npm이 필요합니다. 압축을 푼 후 `contract-manager` 폴더에서 실행합니다. 설치 시 공개 Python 및 npm 저장소에 접속합니다.
+릴리스 ZIP을 실행하려면 Python 3.12가 필요합니다. 압축을 푼 뒤 `contract-manager` 폴더에서 다음 명령을 실행하세요.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-demo.ps1
 ```
 
-이전에 설치했다면 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-demo.ps1`으로 다시 시작할 수 있습니다. 브라우저에서 [http://127.0.0.1:8000](http://127.0.0.1:8000)을 열고 데모 계정 **demo / Demo-Contract-2026!**로 로그인합니다. 데모 스크립트는 `demo.sqlite`와 별도 분석 저장소를 사용합니다. 모델 설정 없이 원문과 수동 검토 흐름을 이용할 수 있습니다.
+[로컬 앱](http://127.0.0.1:8000)을 열고 **demo / Demo-Contract-2026!**로 로그인합니다. 다시 실행할 때는 `start-demo.ps1`을 사용합니다. 화면을 수정하고 다시 빌드할 때는 Node.js 22.12 이상과 npm을 준비해 `setup-demo.ps1 -BuildFrontend`를 실행합니다.
 
-직접 실행하려면 다음 명령을 사용합니다.
+Python 런처가 설치되어 있지 않으면 설치 스크립트의 `-PythonPath` 옵션으로 Python 3.12 실행 파일 경로를 지정할 수 있습니다.
 
-```powershell
-py -3.12 -m venv .venv
-$ContractPython = '.\.venv\Scripts\python.exe'
-& $ContractPython -m pip install -r requirements.lock
-npm.cmd ci
-npm.cmd run build
-$env:DATABASE_URL = 'sqlite:///demo.sqlite'
-$env:ENABLE_DEMO = '1'
-& $ContractPython manage.py upgrade
-& $ContractPython manage.py seed-demo
-& $ContractPython -m uvicorn api:app --host 127.0.0.1 --port 8000
-```
-
-## Linux에서 실행
+Linux에서는 Python 3.12를 준비하고 같은 폴더에서 실행합니다. ZIP에 포함된 화면을 사용하면 Node.js가 필요 없습니다. 화면을 다시 빌드하려면 Node.js 22.12 이상에서 `npm ci`와 `npm run build`를 실행하세요.
 
 ```bash
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.lock
-npm ci
-npm run build
 export DATABASE_URL=sqlite:///demo.sqlite ENABLE_DEMO=1
+export AI_CHECKPOINT_PATH=runs/demo-analysis.sqlite AI_INDEX_PATH=runs/demo-qdrant
 python manage.py upgrade
 python manage.py seed-demo
 python -m uvicorn api:app --host 127.0.0.1 --port 8000
 ```
 
-의존성 잠금 파일은 Windows x64와 Python 3.12를 기준으로 생성했습니다. 이 작업에서는 Linux 설치를 실행하지 않았습니다. 개발 화면이 필요하면 백엔드를 8000번 포트에 실행한 상태에서 `npm run dev`를 사용할 수 있습니다.
+의존성 잠금 및 실제 설치·실행 검증은 Windows x64에서 수행했습니다. Linux 설치 가이드는 실행 검증이 남아 있습니다.
 
-## 5분 시연
+## 업무 흐름
 
-1. 가상 유리별 공급을 열고 **대금 지급** 후보를 선택합니다. 의무 상세의 문단 버튼을 누르면 왼쪽 원문이 강조됩니다.
-2. 내부 담당자나 확인 사유를 수정하고 저장합니다. 검토 메모를 입력하고 **승인**을 누릅니다.
-3. **일정**에서 표와 월간 달력을 전환하고 2027년 1월을 확인합니다. 일정 표의 의무를 열어 완료 상태, 메모와 증빙 번호를 기록합니다.
-4. 가상 은하 검수에서는 기준 사건 발생일 없이 승인하면 기한이 미정으로 남습니다. 가상 별빛 관리와 돌담 설치에서 연도 누락과 조항 충돌 사례를 확인합니다.
-5. 가상 구름 납품 개정에는 이전 승인 의무와 새 버전의 변경 후보가 있습니다. 스캔 PDF를 올리면 OCR 필요 상태가 표시됩니다. 모델 미연결 시 일반 계약은 수동 등록으로 진행합니다.
+1. `examples`의 합성 TXT 또는 직접 준비한 PDF·DOCX를 등록합니다. 계약 ID와 문서 버전별로 원본, SHA-256, 위치 정보를 저장합니다. 업로드는 8 MiB, PDF 100쪽, 문서 텍스트 50만 자까지 지원합니다.
+2. 문단 전체를 근거로 선택하거나 원문에서 글을 드래그하고 **선택한 구절 추가**를 눌러 정확한 인용 범위를 저장합니다. PDF는 인용이 포함된 원본 영역을 표시합니다.
+3. 당사자, 의무, 조건, 기한과 담당자를 검토합니다. **기한 계산 미리보기**로 승인 전에 예상 날짜와 정책을 확인할 수 있습니다. 승인한 일정은 표와 월간 달력에 표시됩니다.
+4. 매월 반복 의무는 회차별로 이행을 기록합니다. 완료 증빙에는 사내 전표 번호, 링크 또는 PDF·PNG·JPEG·UTF-8 TXT 파일을 사용할 수 있습니다. 첨부는 최대 8 MiB이며 계약 접근 권한이 있어야 다운로드할 수 있습니다.
+5. 새 문서를 문서 버전으로 추가하면 조항의 추가·변경·삭제 범위를 대조할 수 있습니다. 이전 의무와 연결한 뒤 **승인 시 이전 의무의 일정을 대체**하는 옵션으로 공개 일정의 교체를 확정합니다. 이전 증빙과 이력은 보존됩니다.
 
-업로드는 PDF·DOCX·UTF-8 TXT, 8 MiB, PDF 100페이지, 텍스트 50만 자까지 지원합니다. 증빙에는 사내 전표 ID, 파일의 관리번호 또는 링크를 텍스트로 기록합니다. 문서 원본 받기, 수동 근거 연결, 승인·기각, 기한 알림, 일정 ICS 다운로드, 업무 재열기, 계정과 계약 접근 권한 관리를 제공합니다.
+조건이나 예외가 입력됐거나 인용 문단에 관련 표현이 있으면 **검토 대기함**에 원문 대조 사유가 표시됩니다. 연결된 원문을 열어 적용 여부를 확인하고 필요하면 조건·예외를 수정한 뒤 승인 확인란에 표시하세요. 확인 여부는 승인 이력에 기록됩니다. 조건의 실제 충족은 별도 필드로 관리하며, 필요한 사건이 확인되지 않으면 기한을 미정으로 표시합니다. 문단 표현 표시는 인용된 범위에서 검토 지점을 찾는 데 사용합니다.
 
-### 기한 처리 기준
+### 5분 시연
 
-- 고정일과 고정 시각은 근거에 포함된 값만 사용할 수 있습니다. 날짜만 있는 일정은 날짜 단위로 ICS에 저장합니다. 명시적 마감 시각은 서울 시간으로 검토하고 ICS에 UTC로 기록합니다.
-- 상대 기한은 실제 발생일, 초일 포함 여부, 달력일/영업일, 휴일 조정 정책을 사용합니다. 사용자 달력은 토·일과 지정 휴일을 기준으로 합니다. 한국 공휴일이나 법정 영업일 목록을 자동 적용하는 방식은 아직 지원하지 않습니다.
-- 매월 반복은 원래 시작일의 일자를 유지합니다. 해당 일이 없는 달은 월말로 맞추거나 그 달을 건너뜁니다. 횟수는 시작 월부터 검사할 개월 수입니다. 이행 상태는 의무 단위로 기록합니다.
-- 승인된 건의 날짜를 수정하면 이전 일정이 검토 중에도 유지됩니다. 변경 이력에서 이전 날짜와 제안을 볼 수 있으며 재승인할 때 새 일정이 반영됩니다. 기각하면 게시 일정이 제거됩니다.
-- 상대 시각, 시각이 있는 반복, 복수 시간대, 여러 선행 사건 조합은 수동 검토 대상으로 남겨 둡니다.
+1. **1분 · 등록** — 데모로 로그인한 뒤 `examples/demo-1.txt`를 새 이름으로 등록합니다. 가상 계약 **유리별 공급**을 열면 미리 연결된 **샘플 분석**도 볼 수 있습니다.
+2. **2분 · 승인과 증빙** — **유리별 공급**의 대금 후보를 선택해 인용으로 이동하고, `2027-01-15`를 대조한 뒤 기한 미리보기와 승인을 진행합니다. 일정에서 날짜를 확인하고 증빙 번호를 넣어 완료합니다.
+3. **1분 · 보류** — **은하 검수**에서 실제 검수 완료일이 없을 때 기한을 미정으로 유지하는 모습을 확인합니다. **돌담 설치**에서는 서로 다른 두 날짜를 원문에서 대조합니다.
+4. **1분 · 모델 미연결** — 기본 데모 구성에서 첫 단계에 등록한 문서의 분석을 요청합니다. 실제 모델 연결이 필요하다는 안내를 확인하고 같은 계약에 수동 의무를 추가해 검토를 이어갈 수 있습니다.
 
-### OCR
+### 기한 정책
 
-텍스트가 없는 PDF 페이지를 감지합니다. 인식은 선택 사항입니다. 별도로 Tesseract의 한국어 언어팩과 OCRmyPDF를 설치한 환경에서 `ocrmypdf -l kor+eng --skip-text input.pdf output-ocr.pdf`로 사본을 만들 수 있습니다. Windows에서는 도구를 지원하는 Linux 또는 WSL 설치 지침을 따릅니다. 원문을 먼저 등록하고, 새 버전 업로드에서 **별도 OCR 처리본**을 선택하면 인식 사본으로 표시됩니다. 이 환경에서는 OCR 실행과 인식 정확도 검증을 수행하지 않았습니다.
+- 날짜만 원문에 명시되어 있으면 날짜로 관리하고 ICS도 종일 일정으로 내보냅니다. 분 단위 시각은 원문 시간대를 확인한 후 서울 표시용 일시와 UTC 시점을 저장합니다. 서울·UTC·도쿄·싱가포르·런던·파리·뉴욕·로스앤젤레스 시간대를 지원합니다. 일광 절약 시간으로 존재하지 않거나 두 번 발생한 시각은 검토 대상으로 둡니다.
+- 사건 상대일은 실제 발생일, 초일 포함 여부, 달력일/영업일, 휴일 조정 근거를 사용합니다. 둘 이상의 사건 중 가장 이른 날이나 가장 늦은 날을 쓰는 경우 모든 발생일을 확인하기 전까지 기한은 미정입니다.
+- 관리자 화면에서 휴무 요일과 공휴일을 지정한 영업일 달력 버전을 만들 수 있습니다. 새 버전으로 날짜가 바뀌는 기존 의무를 확인하고 각 의무에서 달력을 바꿔 재승인합니다. 공휴일 목록은 운영자가 지정합니다.
+- 매월 반복은 원래 날짜를 유지합니다. 해당 일이 없는 달에는 월말을 쓰거나 건너뛰도록 선택합니다. 반복 횟수는 검사할 개월 수입니다. 개별 회차의 완료 여부와 증빙은 다른 회차와 분리합니다.
 
-## 모델 연결
+### 한국어 OCR
 
-설정 변수는 [.env.example](.env.example)에 있습니다. 현재 셸에서 값을 지정하고 서버를 다시 시작합니다. 모델이 없을 때도 데모 분석 결과와 수동 의무가 작동합니다.
+텍스트가 없는 PDF 페이지를 로컬 Tesseract로 인식할 수 있습니다. Windows에 Tesseract와 `kor`·`eng` 언어 데이터를 준비한 뒤 앱을 시작하는 셸에서 경로를 지정합니다. [Tesseract 설치 안내](https://github.com/tesseract-ocr/tessdoc/blob/main/Installation.md) · [한국어·영어 언어 데이터](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
 
-### 로컬 모델
+```powershell
+$env:OCR_TESSERACT = 'C:\Program Files\Tesseract-OCR\tesseract.exe'
+$env:OCR_TESSDATA = 'C:\Program Files\Tesseract-OCR\tessdata'
+$env:OCR_LANGUAGES = 'kor+eng'
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start-demo.ps1
+```
 
-모델 파일과 선택적인 어댑터 경로를 설정합니다. 135M CPU 실험은 메모리 여유가 있는 64비트 Python 환경을 전제로 합니다. 더 큰 체크포인트는 별도의 메모리·처리시간 검증이 필요합니다. 실제 생성 품질과 운영 적합성은 아래 평가 기록을 확인하세요.
+스캔 문서에서 **한국어 OCR 실행**을 누릅니다. 인식 문단은 스캔 영역과 함께 표시되며, 검토자가 원본을 보면서 별도의 보정 이력을 남길 수 있습니다. 보정본을 인용하면 해당 보정 버전이 의무 근거에 기록됩니다. 같은 문단의 이전 인용 및 원본 파일은 보존됩니다. 인식 텍스트에 근거해 기한을 승인할 때는 원본 PDF의 날짜와 숫자도 확인합니다. 한 요청에서 텍스트가 없는 쪽을 최대 20쪽 처리합니다. 외부에서 처리한 인식 PDF를 새 버전으로 등록하는 방식도 있습니다.
+
+## 로컬 모델 연결
+
+모델 설정 없이 합성 데모와 수동 검토, 원문 키워드 검색을 사용할 수 있습니다. Qwen 추출과 다국어 E5 임베딩을 시험하려면 Windows PowerShell에서 아래 명령을 실행합니다. 공개 모델 다운로드는 약 1.4 GB입니다. 프로젝트에 Qwen LoRA 어댑터와 평가 기록을 포함했습니다. [Qwen 모델 카드](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) · [다국어 E5 모델 카드](https://huggingface.co/intfloat/multilingual-e5-small)
 
 ```powershell
 $ContractPython = '.\.venv\Scripts\python.exe'
 & $ContractPython -m pip install -r requirements.lock -r requirements-ml.lock
-& $ContractPython -c "from huggingface_hub import snapshot_download; snapshot_download('HuggingFaceTB/SmolLM2-135M-Instruct', revision='ee72e5415c002e8fc0566a191a07c0b2b708875a', allow_patterns=['*.json','*.safetensors','*.txt','*.jinja'], local_dir='runs/smollm2')"
-$env:AI_LOCAL_MODEL = (Resolve-Path 'runs/smollm2').Path
-$env:AI_ALLOW_OPENAI = '0'
+& $ContractPython download_models.py
 $env:DATABASE_URL = 'sqlite:///demo.sqlite'
 $env:ENABLE_DEMO = '1'
 $env:AI_CHECKPOINT_PATH = 'runs/demo-analysis.sqlite'
 $env:AI_INDEX_PATH = 'runs/demo-qdrant'
+$env:AI_LOCAL_MODEL = (Resolve-Path 'runs/models/qwen').Path
+$env:AI_LOCAL_EMBED_MODEL = (Resolve-Path 'runs/models/e5').Path
+$env:AI_LOCAL_ADAPTER = (Resolve-Path 'evaluation/adapter-qwen-ko-v3').Path
+$env:AI_EXTRACTION_MODE = 'spans'
+$env:AI_LOCAL_DEVICE = 'cpu'
+$env:AI_ALLOW_OPENAI = '0'
 & $ContractPython manage.py upgrade
 & $ContractPython manage.py seed-demo
 & $ContractPython -m uvicorn api:app --host 127.0.0.1 --port 8000
 ```
 
-로컬 RAG는 기본 체크포인트의 평균 은닉 벡터와 키워드 점수를 함께 사용합니다. 임베딩은 기반 모델을 사용하므로 어댑터 비교에서 검색 조건이 동일합니다. RAG가 인용 형식을 검증하지 못하면 검증 가능한 원문 후보를 표시합니다. 질문이 이번 달 승인 일정 또는 직전 문서 버전 비교에 해당하면 SQL 또는 원문 대조 결과를 사용합니다.
-
-실제 후보 생성 시연에는 0.5B 모델을 사용할 수 있습니다. 다운로드는 약 1 GB이며, CPU와 여유 RAM이 있는 Windows x64에서 합성 조항 한 문단을 검증했습니다. 이 모델의 가중치는 프로젝트에 포함되지 않습니다. [Qwen2.5-0.5B-Instruct 모델 카드](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)
+Windows에서 RTX 4060과 CUDA 12.8 환경의 실행을 재현하려면 기본 ML 의존성을 설치한 뒤 다음 명령을 사용합니다. [PyTorch GPU 설치 안내](https://pytorch.org/get-started/locally/)
 
 ```powershell
-& $ContractPython -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen2.5-0.5B-Instruct', revision='7ae557604adf67be50417f59c2c2f167def9a775', allow_patterns=['*.json','*.safetensors','*.txt'], local_dir='runs/qwen')"
-$env:AI_LOCAL_MODEL = (Resolve-Path 'runs/qwen').Path
-$env:AI_LOCAL_ADAPTER = ''
+& $ContractPython -m pip install --upgrade --no-deps --index-url https://download.pytorch.org/whl/cu128 'torch==2.9.1+cu128'
+$env:AI_LOCAL_DEVICE = 'cuda'
 ```
 
-앞선 로컬 설정의 DB 변수를 그대로 두고 서버를 다시 시작합니다. 새 가상 TXT를 등록해 **모델 분석**을 누르고 후보를 원문과 대조합니다. 검토 후 승인하거나 기각하고 **분석 검토 마치기**로 LangGraph 검토를 종료합니다. 앱의 후보 생성 프롬프트와 LoRA 비교 평가의 프롬프트 버전은 결과 파일에 각각 기록했습니다.
+일반 TXT/PDF/DOCX 버전에서 **모델 분석**을 시작합니다. 브라우저에서 다른 업무를 하면서 처리 상태를 확인할 수 있습니다. 일부 문단에서 응답이나 근거 검증이 실패하면 문단 번호를 표시합니다. 후보를 확인한 뒤 실패 문단까지 수동 검토하고 **분석 검토 마치기**를 누릅니다. 재시작 후 중단된 작업을 다시 요청하면 가능한 경우 체크포인트에서 이어집니다.
 
-### OpenAI
+RAG는 현재 계약과 버전의 검색 결과에서 원문에 실제로 있는 구절을 선택합니다. 기한 후보가 여러 개이거나 질문과 일치하는 근거를 찾지 못하면 검색 문단을 보여주고 답변을 보류합니다. 이번 달 승인 일정과 계약 버전 비교는 지정한 문서 버전의 실제 데이터를 조회합니다.
 
-`AI_ALLOW_OPENAI=1`, `OPENAI_API_KEY`, 선택적으로 `AI_CHAT_MODEL`·`AI_EMBED_MODEL`을 서버에 설정합니다. `AI_LOCAL_MODEL`과 `AI_LOCAL_ADAPTER`는 비웁니다. 화면의 동의 선택 후 선택한 버전의 문단, 위치와 질문만 연결된 제공자로 전송할 수 있습니다. 인덱스를 만들 때 분석 범위의 문단을 임베딩 제공자에게 전달합니다. 외부 제공자 키를 사용할 수 없어 이 경로의 실제 호출은 미실행입니다.
+### 외부 OpenAI 연결
 
-## 테스트 및 평가
+`AI_ALLOW_OPENAI=1`과 `OPENAI_API_KEY`를 서버에 설정하고 로컬 모델 설정을 비웁니다. 실제 전송은 화면에서 현재 작업에 동의했을 때 이루어집니다. 임베딩에는 선택 버전의 문단 텍스트가 전달되며, 질의에는 질문과 검색한 원문 문단이 사용됩니다. 이 환경에서는 OpenAI 서비스 실호출을 실행하지 않았습니다. [환경 변수 예시](.env.example)
+
+## 개발 및 평가 재현
 
 ```powershell
 & $ContractPython -m unittest discover -s tests -v
+npm.cmd ci
 npm.cmd run build
 npx.cmd playwright install chromium
 & $ContractPython tests/run_browser.py
-& $ContractPython ml.py validate
-& $ContractPython ml.py train --model runs/smollm2 --adapter runs/adapter --steps 12 --cpu --output runs/training.json
-& $ContractPython ml.py evaluate --model runs/smollm2 --adapter runs/adapter --output runs/smoke.json
-& $ContractPython ml.py infer --model runs/smollm2 --adapter runs/adapter --clause '가상의 공급자가 2035-07-21까지 부품을 납품한다.'
+& $ContractPython ml.py validate --dataset ko-2026-11-v3
+& $ContractPython ml.py train --dataset ko-2026-11-v3 --device cuda --steps 360 --model runs/models/qwen --adapter runs/retrained-qwen --output runs/training.json
+& $ContractPython ml.py evaluate --dataset ko-2026-11-v3 --device cuda --skip-rag --model runs/models/qwen --adapter runs/retrained-qwen --output runs/heldout.json
+& $ContractPython rag_evaluate.py --suite guard --device cuda --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5 --output runs/rag-guard.json
 ```
 
-브라우저 테스트는 임시 SQLite DB와 임의의 로컬 포트를 사용합니다. 이미 설치된 크롬을 사용하려면 `TEST_BROWSER_PATH`에 실행 파일의 전체 경로를 넣습니다. 모델 API 실험을 다시 실행하려면 프로젝트 디렉터리를 `PYTHONPATH`에 포함한 뒤 `python tests/model_smoke.py --model runs/smollm2 --adapter runs/adapter --output runs/model-api.json`을 사용합니다.
+브라우저 테스트는 임시 DB와 루프백 포트를 사용합니다. 기존 Chrome 실행 파일은 `TEST_BROWSER_PATH`로 지정할 수 있습니다. PostgreSQL 전용 테스트는 격리된 테스트 데이터베이스를 `CONTRACT_TEST_POSTGRES_URL`에 지정합니다. 이 계정에는 테스트용 임시 스키마 생성·삭제 권한이 필요합니다. OCR 통합 검사에는 `OCR_TEST_REAL=1`, `OCR_TEST_FONT`의 한국어 글꼴 경로와 위 OCR 설정을 사용합니다.
 
-CPU에서 12스텝 학습과 시험 5건의 모델 평가를 수행했습니다. 기본 모델과 LoRA의 의무 추출 F1은 각각 0.00이었고, RAG 응답 정답률은 세 조건 모두 0%였습니다. 두 모델 모두 모든 시험 케이스에서 응답 형식 또는 근거 검증을 통과하지 못했습니다. 정답으로 지정한 규칙을 직접 넣은 계산 모듈은 5건 모두 일치했습니다. 이 수치는 모델이 기한을 정확히 추출했다는 뜻으로 해석할 수 없습니다.
+학습·검증 개발 자료는 `python ml.py export-development --dataset ko-2026-11-v3 --output runs/development.json`으로 내보낼 수 있습니다. [가상 데이터 스키마](examples/corpus.schema.json)
 
-- [학습 기록](evaluation/training.json)에는 12스텝 손실과 검증 손실이 있습니다.
-- [비교 및 실패 케이스](evaluation/smoke.json)에는 필드별 지표, 근거, 판단 보류, 지연시간, RAG 비교가 있습니다.
-- [SmolLM2 실제 모델 API 결과](evaluation/model-api.json)에는 인덱스 생성, 원문 후보 반환, 추출 스키마 오류가 있습니다.
-- [Qwen 실제 모델 API 결과](evaluation/qwen-api.json)에는 실제 후보 1건, 사용자가 주체·조건·날짜를 보완한 뒤 승인된 일정, 완료된 그래프 검토가 있습니다. 모델의 RAG 답변은 검증에 실패해 검색된 원문을 표시했습니다. 이 단일 통합 사례는 추출 성능 평가에 포함하지 않았습니다.
-- [실행 확인 기록](evaluation/VERIFICATION.md)에서 시나리오별 통과와 제한을 확인할 수 있습니다.
+검증과 시험은 합성 계약에 한정했습니다. Qwen 0.5B v3의 별도 시험 20건에서 의무 추출 F1은 **0.00 → 0.47**, 원문 근거 F1은 **0.13 → 0.83**, 기한 표현 F1은 **0.07 → 0.47**이었습니다. 조건 추출 F1은 0.00으로, 조건부 의무의 원문 대조가 필요합니다. 별도의 RAG 시험 20건에서는 인용·보류를 19건 맞혔습니다. [측정 방법과 실행 기록](evaluation/VERIFICATION.md)
 
-## 데이터 관리와 전환
+조건과 기한 표현을 추가한 v4 학습도 별도로 실행했습니다. 같은 개발 검증 60건에서 v3의 사전 정의 가중 점수가 높아 기본 어댑터로 유지했습니다. 선택된 v3를 새 최종 시험 20건에 적용했을 때 의무 F1은 0.40, 원문 근거 F1은 1.00, 기한 표현 F1은 0.69, 조건 F1은 0.10이었습니다. v4 체크포인트와 학습 기록은 평가 폴더에 있습니다. [모델 비교](evaluation/qwen-v4-model-selection.json) · [새 최종 시험](evaluation/qwen-v4-heldout.json)
 
-일반 사용 시 `ENABLE_DEMO=0`으로 두고, `python manage.py create-user <name> admin`으로 운영용 초기 관리자를 만듭니다. 이후 앱의 **설정**에서 계정 및 계약 접근을 관리합니다. PostgreSQL 전환 시 `python -m pip install -r requirements-postgres.txt`를 실행하고 `DATABASE_URL=postgresql+psycopg://...`을 설정해 새 데이터베이스에 `python manage.py upgrade`를 실행합니다. PostgreSQL용 마이그레이션 SQL을 오프라인으로 생성해 확인했습니다. 기존 SQLite 데이터 이전과 실제 PostgreSQL 통합 테스트는 별도 작업입니다.
+```powershell
+& $ContractPython ml.py train --dataset ko-2026-11-v4 --device cuda --steps 480 --model runs/models/qwen --adapter runs/retrained-qwen-v4 --output runs/v4-training.json
+& $ContractPython ml.py evaluate --dataset ko-2026-11-v4 --split validation --device cuda --skip-rag --model runs/models/qwen --adapter runs/retrained-qwen-v4 --output runs/v4-development.json
+```
 
-- 별도 데모 DB를 초기화하려면 서버를 중지하고 `ENABLE_DEMO=1` 상태에서 `python manage.py reset-demo --yes`를 실행합니다. 일반 제목의 계약이나 일반 계정이 있는 DB는 초기화할 수 없습니다.
-- 계약 데이터 삭제는 서버를 중지하고 같은 DB·인덱스·체크포인트 설정으로 `python manage.py purge-contract 123`을 먼저 실행해 범위를 확인합니다. 실제 삭제는 `python manage.py purge-contract 123 --confirm 123`으로 실행합니다. 원문, 계약별 이력·일정, 인덱스 컬렉션, 분석 체크포인트를 대상으로 합니다. 복제본과 백업은 해당 저장소에서 별도로 관리합니다.
-- 각 데이터베이스에 전용 `AI_CHECKPOINT_PATH`와 `AI_INDEX_PATH`를 지정합니다. 현재 앱은 프로세스 하나를 기준으로 검증했습니다.
-- 버전 비교는 원문 문단의 추가·삭제와 이전 승인 의무의 수동 연결을 제공합니다. 여러 버전의 활성 의무를 자동으로 대체하거나 병합하는 기능은 후속 작업입니다.
-- 조직 SSO, 운영 환경의 접근 토큰 갱신, 업로드 프록시 제한, 데이터 암호화·백업과 대규모 처리 성능 검증이 필요합니다.
+## 운영 계정 및 PostgreSQL
 
-자세한 인계 항목은 [HANDOFF.md](HANDOFF.md)를 확인하세요.
+제품 DB에서 `ENABLE_DEMO=0`을 사용하고 초기 관리자 계정은 `python manage.py create-user <name> admin`으로 만듭니다. 앱의 **설정**에서 역할이 지정된 계정과 계약별 접근을 관리합니다. PostgreSQL을 사용할 때는 `python -m pip install -r requirements-postgres.txt`를 실행하고 `DATABASE_URL`에 PostgreSQL 연결을 설정한 뒤 `python manage.py upgrade`를 실행합니다.
+
+기존 로컬 데이터를 이전하려면 앱의 쓰기를 중지하고 빈 PostgreSQL 앱 스키마를 대상으로 실행합니다.
+
+```powershell
+& $ContractPython manage.py upgrade
+& $ContractPython manage.py migrate-sqlite 'C:\백업\contracts.sqlite'
+```
+
+이전 명령은 SQLite 파일을 읽기 전용으로 열고 사용자, 계약, 파일, 증빙, 분석 및 승인 이력과 달력 버전을 복사합니다. 사용자는 이전 후 다시 로그인해야 합니다. 동일한 분석 체크포인트와 검색 인덱스를 계속 사용할 경우 별도로 백업하고 해당 경로를 새 DB와 함께 연결하세요.
+
+- 데모 DB만 재설정하려면 서버를 중지하고 `ENABLE_DEMO=1` 상태에서 `python manage.py reset-demo --yes`를 실행합니다.
+- 계약 삭제는 서버를 중지하고 원래 DB·인덱스·체크포인트 값으로 `python manage.py purge-contract 123`을 먼저 실행해 범위를 확인합니다. 실제 삭제 명령은 `python manage.py purge-contract 123 --confirm 123`입니다. 파일, 증빙, 일정, 인덱스와 분석 기록을 한 계약 단위로 처리합니다.
+- 현재 검증한 배포 형태는 단일 Uvicorn 프로세스입니다. 사내 인증·프록시, 백업·암호화 및 공개 네트워크에서의 운영 검증 상태는 [HANDOFF.md](HANDOFF.md)에 있습니다.
+
+## 코드 구성
+
+FastAPI·Pydantic·SQLAlchemy·Alembic 백엔드와 React·TypeScript·Vite 화면을 사용합니다. `api.py`와 `store.py`에서 권한과 업무 상태를 보관하고, `documents.py`·`ocr.py`에서 문서 근거를 검증합니다. `deadlines.py`는 기한 계산을, `ai_routes.py`는 LangGraph 실행과 Qdrant 검색을, `ml.py`·`rag_evaluate.py`는 합성 자료 학습·평가를 담당합니다.
 

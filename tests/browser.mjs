@@ -1,5 +1,6 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 const browser = await chromium.launch({
   executablePath:process.env.TEST_BROWSER_PATH,
   headless:true,
@@ -15,11 +16,23 @@ try {
   await page.getByLabel('원문 파일').setInputFiles({name:'browser-demo.txt',mimeType:'text/plain',buffer:Buffer.from(source)});
   await page.getByRole('button',{name:'계약 등록',exact:true}).click();
   await page.getByRole('heading',{name:'계약 원문'}).waitFor();
+  await page.locator('#block-1 p').evaluate(element=>{
+    const range=document.createRange();
+    range.setStart(element.firstChild,element.textContent.indexOf('대금을 지급한다.'));
+    range.setEnd(element.firstChild,element.textContent.length);
+    const selection=window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.getByRole('button',{name:'선택한 구절 추가'}).click();
+  await page.getByRole('button',{name:'문단 1 · 대금을 지급한다.',exact:true}).waitFor();
   await page.getByRole('button',{name:'근거 선택'}).click();
   await page.getByLabel('계약상 의무 주체').fill('구매자');
   await page.getByLabel('의무 행위').fill('대금 지급');
   await page.getByLabel('기한 유형').selectOption('fixed');
   await page.getByLabel('고정일',{exact:true}).fill('2032-02-29');
+  await page.getByRole('button',{name:'기한 계산 미리보기',exact:true}).click();
+  await page.getByText(/예상 기한 2032-02-29/).waitFor();
   await page.getByRole('button',{name:'의무 저장'}).click();
   await page.getByRole('heading',{name:'의무 상세'}).waitFor();
   await page.getByRole('button',{name:'문단 1 · '+source}).click();
@@ -41,7 +54,108 @@ try {
   await page.getByLabel('완료 증빙 번호 또는 링크').fill('가상 전표 F-1');
   await page.getByRole('button',{name:'이행 저장'}).click();
   await page.getByText(/증빙 가상 전표 F-1/).waitFor();
-  console.log('PASS: register, select and jump to evidence, edit, approve, view table/calendar, complete.');
+  await page.getByLabel('새 버전 파일').setInputFiles({
+    name:'revision.txt',mimeType:'text/plain',buffer:Buffer.from('가상 자료. 구매자는 2032-03-15까지 대금을 지급한다.')
+  });
+  await page.getByRole('button',{name:'버전 추가',exact:true}).click();
+  await page.getByRole('heading',{name:'수동 의무 등록'}).waitFor();
+  await page.getByText('변경 범위 1곳').waitFor();
+  await page.getByRole('button',{name:'근거 선택',exact:true}).click();
+  await page.getByLabel('의무 행위').fill('대금 지급 갱신');
+  await page.getByLabel('기한 유형').selectOption('fixed');
+  await page.getByLabel('고정일',{exact:true}).fill('2032-03-15');
+  await page.getByLabel('이전 승인 의무').selectOption({label:'v1 · 대금 지급'});
+  await page.getByRole('button',{name:'의무 저장',exact:true}).click();
+  await page.getByRole('checkbox',{name:/승인 시 이전 의무/}).check();
+  await page.getByLabel('검토 메모').fill('종전 일정 대체');
+  await page.getByRole('button',{name:'승인',exact:true}).click();
+  await page.getByText('승인 · 미착수',{exact:true}).first().waitFor();
+  await page.getByLabel('문서 버전').selectOption({label:'v1 · browser-demo.txt'});
+  await page.getByRole('button',{name:/대금 지급 새 버전으로 대체됨/}).click();
+  await page.getByText(/증빙 가상 전표 F-1/).waitFor();
+
+  await page.getByRole('button',{name:'← 계약 목록'}).click();
+  await page.getByRole('button',{name:/바다 보고/}).click();
+  await page.getByRole('button',{name:/월간 보고 후보/}).click();
+  await page.getByLabel('검토 메모').fill('회차별 일정 확인');
+  await page.getByRole('button',{name:'승인',exact:true}).click();
+  await page.getByLabel('반복 회차').selectOption('2027-02-28');
+  await page.getByLabel('이행 상태').selectOption('done');
+  await page.getByLabel('이행 메모').fill('2월 회차 완료');
+  const proof = '가상 시험 파일 증빙';
+  await page.getByLabel('증빙 파일',{exact:true}).setInputFiles({
+    name:'proof.txt',mimeType:'text/plain',buffer:Buffer.from(proof)
+  });
+  await page.getByRole('button',{name:'이행 저장'}).click();
+  await page.getByRole('button',{name:'proof.txt 받기'}).waitFor();
+  assert.match(await page.getByLabel('반복 회차').innerText(),/2027-01-31 · 미착수/);
+  assert.match(await page.getByLabel('반복 회차').innerText(),/2027-02-28 · 완료/);
+  const downloadPending=page.waitForEvent('download');
+  await page.getByRole('button',{name:'proof.txt 받기'}).click();
+  const download=await downloadPending;
+  assert.equal(await readFile(await download.path(),'utf8'),proof);
+
+  await page.getByRole('button',{name:'설정',exact:true}).click();
+  await page.getByLabel('달력 이름').fill('가상 팀 영업일');
+  await page.getByRole('button',{name:'달력 만들기',exact:true}).click();
+  await page.getByText('달력 버전을 저장했습니다.',{exact:true}).waitFor();
+  assert.match(await page.getByLabel('달력 원본').innerText(),/가상 팀 영업일 v1/);
+  if(process.env.TEST_OCR_PDF) {
+    await page.getByRole('button',{name:'계약',exact:true}).click();
+    if(await page.getByRole('button',{name:'← 계약 목록'}).isVisible()) await page.getByRole('button',{name:'← 계약 목록'}).click();
+    await page.getByLabel('계약명',{exact:true}).fill('가상 스캔 인식 시험');
+    await page.getByLabel('원문 파일').setInputFiles(process.env.TEST_OCR_PDF);
+    await page.getByRole('button',{name:'계약 등록',exact:true}).click();
+    await page.getByRole('button',{name:'한국어 OCR 실행',exact:true}).click();
+    await page.getByText('OCR 인식 텍스트가 포함되어 있습니다. 근거를 원본 PDF와 대조하세요.').waitFor();
+    await page.getByRole('button',{name:'OCR 보정 기록',exact:true}).first().click();
+    const editor=page.getByLabel('보정 텍스트',{exact:true});
+    const known='가상 수급인은 계약 서류를 제출한다.';
+    await editor.fill(await editor.inputValue()===known?known.replace('계약 서류','계약  서류'):known);
+    await page.getByLabel('원본 대조 사유').fill('가상 스캔의 육안 대조');
+    await page.getByRole('button',{name:'보정 저장',exact:true}).click();
+    await page.getByText('OCR 보정 이력 1건').waitFor();
+    console.log('PASS: Korean OCR and separate correction history.');
+  }
+  if(process.env.TEST_REAL_ANALYSIS==='1') {
+    await page.getByRole('button',{name:'계약',exact:true}).click();
+    if(await page.getByRole('button',{name:'← 계약 목록'}).isVisible()) await page.getByRole('button',{name:'← 계약 목록'}).click();
+    await page.getByLabel('계약명',{exact:true}).fill('가상 실제 모델 검토');
+    await page.getByLabel('원문 파일').setInputFiles({
+      name:'rag-example.txt',mimeType:'text/plain',buffer:Buffer.from('가상의 운영자는 2035-01-09까지 목록을 제출한다.')
+    });
+    await page.getByRole('button',{name:'계약 등록',exact:true}).click();
+    await page.getByRole('button',{name:'모델 분석',exact:true}).click();
+    await page.getByText('분석 요청을 등록했습니다.').waitFor();
+    const candidate=page.getByRole('button',{name:/목록을 제출한다 후보/});
+    await candidate.waitFor({timeout:90000});
+    await candidate.click();
+    assert.equal(await page.getByLabel('고정일',{exact:true}).inputValue(),'2035-01-09');
+    await page.getByLabel('검토 메모').fill('합성 자료 원문 확인');
+    await page.getByRole('button',{name:'승인',exact:true}).click();
+    await page.getByRole('button',{name:'분석 검토 마치기'}).click();
+    await page.getByText('모델 후보 검토를 마쳤습니다.').waitFor();
+    await page.getByLabel('질문',{exact:true}).fill('목록 제출 날짜는?');
+    await page.getByRole('button',{name:'근거 조회'}).click();
+    await page.locator('blockquote').getByText('2035-01-09까지').waitFor({timeout:30000});
+    console.log('PASS: background real-model inference, suggested deadline, durable approval, and verified RAG citation.');
+  }
+  await page.getByRole('button',{name:'검토 대기',exact:true}).click();
+  await page.getByRole('button',{name:/나무 보관.*예외 원문 대조/}).click();
+  await page.getByLabel('검토 메모').fill('가상 보존 명령 예외 확인');
+  const approveException = page.getByRole('button',{name:'승인',exact:true});
+  assert.equal(await approveException.isDisabled(),true);
+  await page.getByLabel('인용 원문에서 조건·예외의 적용 여부를 확인했습니다.').check();
+  await approveException.click();
+  await page.getByText(/조건·예외 원문 확인/).waitFor();
+  await page.getByRole('button',{name:'로그아웃',exact:true}).click();
+  await page.getByLabel('계정').fill('viewer');
+  await page.getByLabel('비밀번호').fill('Demo-Contract-2026!');
+  await page.getByRole('button',{name:'로그인',exact:true}).click();
+  await page.getByRole('button',{name:/유리별 공급/}).waitFor();
+  assert.equal(await page.getByRole('button',{name:/가상 브라우저 지급 계약/}).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'계약 원문'}).count(),0);
+  console.log('PASS: register, cite exact excerpt, edit, approve, view calendar, complete, replace a version, attach and download recurrence evidence, create a business calendar.');
 } finally {
   await browser.close();
 }

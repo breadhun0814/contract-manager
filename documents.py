@@ -64,13 +64,27 @@ def citations(blocks, references):
             raise ValueError("근거 문단 번호를 확인하세요.")
         block = by_id.get(entry["id"])
         quote = entry.get("quote")
-        start = entry.get("start", block["text"].find(quote) if block and isinstance(quote, str) else -1)
+        corrected = None
+        correction_id = entry.get("correction_id")
+        if correction_id is not None:
+            if block is None or block.get("source") != "ocr" or type(correction_id) is not int:
+                raise ValueError("OCR 보정 기록을 확인하세요.")
+            corrected = next((record for record in block.get("corrections", [])
+                              if record["id"] == correction_id), None)
+            if corrected is None:
+                raise ValueError("선택한 OCR 보정 기록이 없습니다.")
+        narrative = corrected["text"] if corrected else block["text"] if block else ""
+        start = entry.get("start", narrative.find(quote) if isinstance(quote, str) else -1)
         if (block is None or not isinstance(quote, str) or not quote.strip()
                 or type(start) is not int or start < 0
-                or block["text"][start:start + len(quote)] != quote):
+                or narrative[start:start + len(quote)] != quote):
             raise ValueError("인용문과 원문 위치가 일치해야 합니다.")
         result.append({"id": block["id"], "page": block["page"], "quote": quote,
                        "start": start, "end": start + len(quote), "box": block["box"]})
+        if block.get("source") == "ocr":
+            result[-1].update(source="ocr", engine=block["engine"], language=block["language"])
+        if corrected:
+            result[-1].update(source="ocr_corrected", correction_id=corrected["id"])
     if not result:
         raise ValueError("원문 근거를 한 개 이상 선택하세요.")
     return result

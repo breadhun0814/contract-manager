@@ -17,10 +17,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)
     parser.add_argument("--adapter")
+    parser.add_argument("--embed-model")
+    parser.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
+    parser.add_argument("--spans", action="store_true")
     parser.add_argument("--output", default="evaluation/model-api.json")
     options = parser.parse_args()
     torch.set_num_threads(4)
     os.environ["AI_LOCAL_MODEL"] = options.model
+    os.environ["AI_LOCAL_DEVICE"] = options.device
+    if options.embed_model:
+        os.environ["AI_LOCAL_EMBED_MODEL"] = options.embed_model
+    if options.spans:
+        os.environ["AI_EXTRACTION_MODE"] = "spans"
     if options.adapter:
         os.environ["AI_LOCAL_ADAPTER"] = options.adapter
     with TemporaryDirectory() as temp:
@@ -57,6 +65,7 @@ def main():
                 dates = [entry["date"] for entry in client.get("/api/agenda",headers=headers).json()]
                 review = {"finish_status":finished.status_code, "body":finished.json(), "approved_dates":dates}
             report = {"model":options.model,"adapter":options.adapter,"synthetic":True,
+                "embedding":options.embed_model,"device":options.device,"spans":options.spans,
                 "query":{"status":question.status_code,"body":question.json()},
                 "analysis":{"status":analysis.status_code,"body":analysis.json(),"job":detail["job"],
                             "candidates":len(detail["obligations"]),

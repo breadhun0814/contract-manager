@@ -32,6 +32,20 @@ obligations = table("obligations", Column("version_id", ForeignKey("versions.id"
                     Column("candidate_key", String(64)), UniqueConstraint("version_id", "candidate_key"))
 jobs = table("jobs", Column("version_id", ForeignKey("versions.id"), nullable=False, unique=True),
              Column("state", String(30), nullable=False), Column("details", JSON, nullable=False))
+evidence_files = table("evidence_files",
+    Column("obligation_id", ForeignKey("obligations.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("filename", String(255), nullable=False),
+    Column("sha", String(64), nullable=False),
+    Column("raw", LargeBinary, nullable=False),
+    Column("created", String(40), nullable=False))
+calendars = table("business_calendars",
+    Column("name", String(120), nullable=False),
+    Column("name_key", String(160), nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("weekend", JSON, nullable=False),
+    Column("holidays", JSON, nullable=False),
+    Column("created", String(40), nullable=False),
+    UniqueConstraint("name_key", "revision"))
 
 def now():
     return datetime.now(timezone.utc).isoformat()

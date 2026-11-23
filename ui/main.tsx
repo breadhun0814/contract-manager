@@ -5,38 +5,58 @@ import './styles.css';
 type Account = {token:string; name:string; role:string};
 type Info = {title:string; counterparty:string; start:string|null; end:string|null; assignee:string};
 type Summary = {id:number; info:Info; pending:number; next_due:string|null};
-type Block = {id:number; page:number|null; text:string; box:number[]|null};
-type Ref = {id:number; quote:string; page?:number|null; start?:number};
-type Rule = {kind:string; date?:string; local_time?:string; event?:string; days?:number; inclusive?:boolean; unit?:string; adjust?:string; start?:string; count?:number; short_month?:string};
-type Draft = {party:string; beneficiary:string; action:string; condition:string; condition_confirmed?:boolean; exception:string; target:string; deadline_text:string; assignee:string; reason:string; rule:Rule; events:Record<string,string>; holidays:string[]; refs:Ref[]; previous_id:number|null; source?:string};
-type Item = {id:number; revision:number; state:string; progress:string; data:Draft; schedule:{dates?:string[]; local_time?:string|null; explanation?:string; calendar?:{version:string}}; history:{at:string; by:string; action:string; note:string; evidence:string; schedule_before?:string[]; schedule_proposed?:string[]}[]};
-type Version = {id:number; number:number; filename:string; state:string; blocks:Block[]; obligations:Item[]; job:{state:string; details:{error?:string}}|null};
+type Correction = {id:number; text:string; reason:string; by:string; at:string};
+type Block = {id:number; page:number|null; text:string; box:number[]|null; source?:string; corrections?:Correction[]};
+type Ref = {id:number; quote:string; page?:number|null; start?:number; correction_id?:number;source?:string};
+type Rule = {kind:string; date?:string; local_time?:string; time_zone?:string; event?:string; event_policy?:string; event_options?:string[]; days?:number; inclusive?:boolean; unit?:string; adjust?:string; start?:string; count?:number; short_month?:string};
+type Draft = {party:string; beneficiary:string; action:string; condition:string; condition_confirmed?:boolean; exception:string; target:string; deadline_text:string; assignee:string; reason:string; rule:Rule; events:Record<string,string>; holidays:string[]; calendar_id?:number|null; refs:Ref[]; previous_id:number|null; source?:string};
+type Item = {id:number; revision:number; state:string; progress:string; data:Draft; qualifier_reasons?:string[]; schedule:{dates?:string[]; kind?:string; occurrences?:Record<string,string>; local_time?:string|null; source_time?:{date:string; time:string; zone:string}; explanation?:string; calendar?:{version:string}}; history:{at:string; by:string; action:string; note:string; evidence:string; occurrence?:string; attachment?:{id:number; filename:string}; schedule_before?:string[]; schedule_proposed?:string[]; clause_qualifiers_checked?:boolean}[]};
+type Version = {id:number; number:number; filename:string; state:string; blocks:Block[]; obligations:Item[]; job:{state:string; details:{error?:string; issue_count?:number; issues?:{blocks:number[];stage:string}[]}}|null};
 type Contract = Summary & {versions:Version[]};
 type Entry = {id:number; title:string; action:string; assignee:string; status:string; date:string|null; local_time:string|null; explanation:string; progress:string; version:number; contract_id:number; version_id:number};
-type Settings = {provider:string|null; external:boolean; ready:boolean};
-type Answer = {answer:string; refs?:Block[]; items?:{date:string; action:string; refs:Ref[]}[]};
+type Settings = {provider:string|null; external:boolean; ready:boolean; ocr_ready:boolean};
+type Answer = {answer:string; verified_answer?:boolean; refs?:Block[]; items?:{date:string; action:string; refs:Ref[]}[]};
 type Member = {id:number; name:string; role:string};
 type Api = <T>(path:string, init?:RequestInit)=>Promise<T>;
-type Activity = {analyses:{id:number; title:string; version:number; state:string; model:string; error:string}[];evaluation:{count:number;base:number;lora:number}|null;calendar:{version:string}};
+type Activity = {analyses:{id:number; title:string; version:number; state:string; model:string; error:string}[];evaluation:{count:number;base:number;lora:number;device:string}|null;calendar:{version:string}};
+type Comparison = {previous:{id:number; number:number}|null;ops:{kind:'added'|'removed'|'changed'; before:Block[]; after:Block[]}[]};
+type AnalysisStatus = {job:Version['job'];active:boolean};
+type ReviewEntry = {key:string;contract_id:number;version_id:number;version:number;id:number|null;title:string;action:string;reasons:string[];state:string};
+type CalendarProfile = {id:number;name:string;name_key:string;revision:number;weekend:number[];holidays:string[]};
+type CalendarImpact = {calendar:string;items:{id:number;contract_id:number;version_id:number;title:string;action:string;before:string[];after:string[]}[]};
 const empty = ():Draft => ({party:'',beneficiary:'',action:'',condition:'',exception:'',target:'',deadline_text:'',assignee:'',reason:'',rule:{kind:'unknown'},events:{},holidays:[],refs:[],previous_id:null});
 const write = (method:string, value:unknown):RequestInit => ({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
-const states:Record<string,string> = {candidate:'후보',review:'검토 중',approved:'승인',rejected:'기각',todo:'미착수',doing:'진행 중',done:'완료',hold:'보류',running:'분석 중',waiting:'검토 대기',finished:'검토 완료',failed:'실패'};
+const states:Record<string,string> = {candidate:'후보',review:'검토 중',approved:'승인',rejected:'기각',superseded:'새 버전으로 대체됨',retired:'일정 종료',todo:'미착수',doing:'진행 중',done:'완료',hold:'보류',queued:'분석 대기 중',running:'분석 중',waiting:'검토 대기',finished:'검토 완료',failed:'실패'};
+const isPendingAnalysis = (state?:string) => state==='queued'||state==='running';
 const seoul = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const recurrence = (item:Item|null) => item&&(item.schedule.kind??item.data.rule.kind)==='monthly' ? item.schedule.dates??[] : [];
+const initialProgress = (state?:string) => state==='doing'?'done':'doing';
+const referenceKey = (ref:Ref) => [ref.id,ref.correction_id??0,ref.start??0,ref.quote].join('|');
+const draftKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte=>byte.toString(16).padStart(2,'0')).join('');
+const timeZones = [['Asia/Seoul','서울'],['UTC','UTC'],['Asia/Tokyo','도쿄'],['Asia/Singapore','싱가포르'],
+  ['Europe/London','런던'],['Europe/Paris','파리'],['America/New_York','뉴욕'],['America/Los_Angeles','로스앤젤레스']];
 function Field({label,value,set,type='text',required=false}:{label:string;value:string;set:(value:string)=>void;type?:string;required?:boolean}) {
   return <label>{label}<input type={type} value={value} required={required} onChange={e=>set(e.target.value)}/></label>;
 }
 function App() {
   const [account,setAccount]=useState<Account|null>(null);
+  const session=React.useRef<Account|null>(null);
   const [tab,setTab]=useState('contracts');
   const [list,setList]=useState<Summary[]>([]);
+  const [reviewQueue,setReviewQueue]=useState<ReviewEntry[]|null>(null);
   const [agenda,setAgenda]=useState<Entry[]>([]);
   const [contract,setContract]=useState<Contract|null>(null);
   const [selected,setSelected]=useState<number|null>(null);
   const [item,setItem]=useState<Item|null>(null);
   const [draft,setDraft]=useState<Draft>(empty);
+  const draftRequest=React.useRef('');
+  const [preview,setPreview]=useState<{forDraft:Draft;result:Item['schedule']}|null>(null);
   const [highlight,setHighlight]=useState<number|null>(null);
   const [settings,setSettings]=useState<Settings|null>(null);
+  const [calendars,setCalendars]=useState<CalendarProfile[]>([]);
   const [consent,setConsent]=useState(false);
+  const [partialReviewed,setPartialReviewed]=useState(false);
+  const [activeAnalysis,setActiveAnalysis]=useState<boolean|null>(null);
   const [question,setQuestion]=useState('');
   const [answer,setAnswer]=useState<Answer|null>(null);
   const [notice,setNotice]=useState('');
@@ -49,34 +69,50 @@ function App() {
   const [note,setNote]=useState('');
   const [evidence,setEvidence]=useState('');
   const [progress,setProgress]=useState('doing');
+  const [occurrence,setOccurrence]=useState('');
+  const [replacePrevious,setReplacePrevious]=useState(false);
+  const [verifiedOcrNumbers,setVerifiedOcrNumbers]=useState(false);
+  const [verifiedQualifiers,setVerifiedQualifiers]=useState(false);
   const [name,setName]=useState('');
   const [password,setPassword]=useState('');
   const version=contract?.versions.find(v=>v.id===selected);
   const canReview=account?.role==='admin'||account?.role==='reviewer';
   const canRecord=canReview||(account?.role==='assignee'&&item?.data.assignee===account.name);
+  const archived=item?.state==='superseded'||item?.state==='retired';
+  const canEdit=canReview&&!archived&&item?.progress!=='done';
+  const occurrenceDates=recurrence(item);
+  const prior=contract?.versions.flatMap(v=>v.obligations).find(o=>o.id===item?.data.previous_id);
 
   function clearSession() {
+    session.current=null;
     setAccount(null);setContract(null);setSelected(null);setList([]);setAgenda([]);
-    setTab('contracts');setConsent(false);setAnswer(null);setQuestion('');setSettings(null);pick(null);
+    setCalendars([]);
+    setReviewQueue(null);
+    setTab('contracts');setConsent(false);setAnswer(null);setQuestion('');setSettings(null);setPreview(null);pick(null);
   }
   async function api<T>(path:string, init:RequestInit={}, current=account) {
     const headers=new Headers(init.headers);
     if(current) headers.set('Authorization','Bearer '+current.token);
     const response=await fetch('/api'+path,{...init,headers});
+    const data=await response.json();
+    if(current&&session.current?.token!==current.token) throw new Error('로그인 세션이 변경됐습니다.');
     if(!response.ok) {
-      const data=await response.json();
       if(response.status===401 && current) clearSession();
       throw new Error(typeof data.detail==='string'?data.detail:'필수 입력 값과 형식을 확인하세요.');
     }
-    return response.json() as Promise<T>;
+    return data as T;
   }
   async function act(fn:()=>Promise<void>, message='') {
     setBusy(true); setError(''); setNotice('');
     try {await fn(); setNotice(message);} catch(e) {setError(String((e as Error).message));} finally {setBusy(false);}
   }
-  function pick(value:Item|null) {
+  function pick(value:Item|null, requested?:string|null) {
     setItem(value); setDraft(value?structuredClone(value.data):empty()); setNote(''); setEvidence('');
-    setProgress(value?.progress==='done'?'doing':value?.progress==='doing'?'done':'doing');
+    if(!value) draftRequest.current='';
+    const dates=recurrence(value);
+    const day=requested&&dates.includes(requested)?requested:dates.find(d=>value?.schedule.occurrences?.[d]!=='done')??dates[0]??'';
+    setOccurrence(day);setReplacePrevious(false);setVerifiedOcrNumbers(false);setVerifiedQualifiers(false);
+    setProgress(initialProgress(value?.schedule.occurrences?.[day]??value?.progress));
     const first=value?.data.refs[0];
     if(first) jump(first.id); else setHighlight(null);
   }
@@ -84,21 +120,69 @@ function App() {
     setHighlight(id);
     requestAnimationFrame(()=>document.getElementById('block-'+id)?.scrollIntoView({block:'nearest'}));
   }
-  async function load(id:number, versionId?:number, itemId?:number) {
+  async function load(id:number, versionId?:number, itemId?:number, date?:string|null) {
     const result=await api<Contract>('/contracts/'+id);
     const current=result.versions.find(v=>v.id===versionId)??result.versions[0];
     setContract(result); setSelected(current?.id??null); setTab('contracts');
-    pick(current?.obligations.find(o=>o.id===itemId)??null);
+    pick(current?.obligations.find(o=>o.id===itemId)??null,date);
   }
   async function refresh(current=account) {
-    const [contracts, entries, options]=await Promise.all([api<Summary[]>('/contracts',{},current),api<Entry[]>('/agenda',{},current),api<Settings>('/ai/settings',{},current)]);
-    setList(contracts); setAgenda(entries); setSettings(options);
+    const [contracts, entries, options, profiles]=await Promise.all([api<Summary[]>('/contracts',{},current),
+      api<Entry[]>('/agenda',{},current),api<Settings>('/ai/settings',{},current),api<CalendarProfile[]>('/calendars',{},current)]);
+    setList(contracts); setAgenda(entries); setSettings(options);setCalendars(profiles);
   }
   useEffect(()=>{if(account) void act(()=>refresh(account));},[account]);
+  useEffect(()=>{
+    if(!account||tab!=='review') return;
+    setReviewQueue(null);
+    let current=true;
+    api<ReviewEntry[]>('/review-queue').then(entries=>{if(current) setReviewQueue(entries);}).catch((reason:Error)=>{
+      if(current) {setReviewQueue([]);setError(reason.message);}
+    });
+    return ()=>{current=false;};
+  },[tab,account?.token]);
+  useEffect(()=>{setConsent(false);setAnswer(null);setPartialReviewed(false);setActiveAnalysis(null);},[selected]);
+  useEffect(()=>{
+    if(!account||!contract||!version||!isPendingAnalysis(version.job?.state)) return;
+    const contractId=contract.id;
+    const versionId=version.id;
+    let current=true;
+    let polling=false;
+    async function inspectAnalysis() {
+      if(polling) return;
+      polling=true;
+      try {
+        const result=await api<AnalysisStatus>('/versions/'+versionId+'/analysis-status');
+        if(!current) return;
+        setActiveAnalysis(result.active);
+        if(!isPendingAnalysis(result.job?.state)) {
+          const [detail,summaries]=await Promise.all([
+            api<Contract>('/contracts/'+contractId),api<Summary[]>('/contracts')
+          ]);
+          if(current) {setContract(detail);setList(summaries);}
+        } else if(!result.active) {
+          window.clearInterval(timer);
+        } else if(result.job?.state!==version?.job?.state) {
+          setContract(value=>value?{...value,versions:value.versions.map(entry=>entry.id===versionId?
+            {...entry,job:result.job}:entry)}:null);
+        }
+      } catch(error) {
+        if(current) {window.clearInterval(timer);setError((error as Error).message);}
+      } finally {
+        polling=false;
+      }
+    }
+    const timer=window.setInterval(()=>void inspectAnalysis(),2500);
+    void inspectAnalysis();
+    return ()=>{current=false;window.clearInterval(timer);};
+  },[account?.token,contract?.id,version?.id,version?.job?.state,activeAnalysis===true]);
   async function download(path:string, filename:string) {
-    const response=await fetch('/api'+path,{headers:{Authorization:'Bearer '+account?.token}});
+    const token=account?.token;
+    const response=await fetch('/api'+path,{headers:{Authorization:'Bearer '+token}});
     if(!response.ok) throw new Error('파일을 내려받을 수 없습니다.');
-    const url=URL.createObjectURL(await response.blob());
+    const blob=await response.blob();
+    if(!token||session.current?.token!==token) throw new Error('로그인 세션이 변경됐습니다.');
+    const url=URL.createObjectURL(blob);
     const link=document.createElement('a'); link.href=url; link.download=filename; link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
@@ -123,22 +207,24 @@ function App() {
       {error&&<p className="alert" role="alert">{error}</p>}
       {notice&&<p className="notice" role="status">{notice}</p>}
       {busy&&<p className="notice" role="status">처리 중입니다…</p>}
-      {!account?<section className="signin card"><h1>로그인</h1><form onSubmit={e=>{e.preventDefault();void act(async()=>{const value=await api<Account>('/login',write('POST',{name,password}),null);setPassword('');setAccount(value);});}}>
+      {!account?<section className="signin card"><h1>로그인</h1><form onSubmit={e=>{e.preventDefault();void act(async()=>{const value=await api<Account>('/login',write('POST',{name,password}),null);setPassword('');session.current=value;setAccount(value);});}}>
         <Field label="계정" value={name} set={setName} required/><Field label="비밀번호" type="password" value={password} set={setPassword} required/>
         <button className="primary" disabled={busy}>로그인</button></form></section>
       :<fieldset className="workspace" disabled={busy}>
       {tab==='settings'&&<section className="card"><h1>모델 설정</h1>
         <p>{settings?.ready?settings.provider+' 연결 설정됨':'모델 연결 설정 필요'}</p>
         <p>외부 모델은 전송 동의를 확인한 뒤 실행합니다.</p>
-        {account.role==='admin'&&<Admin api={api} contracts={list} act={act}/>}
+        {account.role==='admin'&&<><Admin api={api} contracts={list} act={act}/>
+          <CalendarAdmin profiles={calendars} api={api} act={act} reload={()=>refresh()}
+            open={(entry)=>act(()=>load(entry.contract_id,entry.version_id,entry.id))}/></>}
       </section>}
       {tab==='review'&&<section className="card"><h1>검토 대기함</h1>
-        {list.filter(c=>c.pending).map(c=><button className="contract-row" key={c.id} onClick={()=>act(async()=>{
-          const detail=await api<Contract>('/contracts/'+c.id);
-          const pending=detail.versions.find(v=>v.obligations.some(o=>['candidate','review'].includes(o.state)));
-          await load(c.id,pending?.id,pending?.obligations.find(o=>['candidate','review'].includes(o.state))?.id);
-        })}>{c.info.title} · {c.pending}건</button>)}
-        {!list.some(c=>c.pending)&&<p>검토할 의무가 없습니다.</p>}
+        {reviewQueue===null&&<p role="status">검토 항목을 불러오는 중입니다.</p>}
+        {reviewQueue?.map(entry=><button className="contract-row" key={entry.key}
+          onClick={()=>act(()=>load(entry.contract_id,entry.version_id,entry.id??undefined))}>
+          <strong>{entry.title} v{entry.version} · {entry.action}</strong><span>{entry.reasons.join(' · ')}</span>
+        </button>)}
+        {reviewQueue?.length===0&&<p>현재 확인이 필요한 항목이 없습니다.</p>}
       </section>}
       {tab==='agenda'&&<section className="card"><div className="bar"><h1>업무 일정</h1><button onClick={()=>act(()=>download('/agenda.ics','obligations.ics'))}>일정 내보내기</button></div>
         {agenda.some(a=>a.progress!=='done'&&['기한 초과','오늘 마감','7일 이내'].includes(a.status))&&
@@ -150,7 +236,7 @@ function App() {
           {Array.from({length:offset},(_,i)=><div key={'spacer'+i}/>)}
           {Array.from({length:days},(_,i)=><div key={i}><b>{i+1}</b>{visible.filter(a=>Number(a.date?.slice(-2))===i+1).map(a=><span key={a.id}>{a.action}</span>)}</div>)}</div>
           {agenda.some(a=>!a.date)&&<p>기한 미정 {agenda.filter(a=>!a.date).length}건은 표에서 확인할 수 있습니다.</p>}</>
-          :<div className="scroll"><table><thead><tr><th>기한</th><th>계약</th><th>의무</th><th>담당자</th><th>상태</th><th>계산 근거</th></tr></thead><tbody>{visible.map(a=><tr key={a.id+'-'+a.date}><td>{a.date??'미정'}{a.local_time&&' '+a.local_time}</td><td>{a.title} · v{a.version}</td><td><button onClick={()=>act(()=>load(a.contract_id,a.version_id,a.id))}>{a.action}</button></td><td>{a.assignee||'미배정'}</td><td>{a.status} · {states[a.progress]}</td><td>{a.explanation}</td></tr>)}</tbody></table>
+          :<div className="scroll"><table><thead><tr><th>기한</th><th>계약</th><th>의무</th><th>담당자</th><th>상태</th><th>계산 근거</th></tr></thead><tbody>{visible.map(a=><tr key={a.id+'-'+a.date}><td>{a.date??'미정'}{a.local_time&&' '+a.local_time}</td><td>{a.title} · v{a.version}</td><td><button onClick={()=>act(()=>load(a.contract_id,a.version_id,a.id,a.date))}>{a.action}</button></td><td>{a.assignee||'미배정'}</td><td>{a.status} · {states[a.progress]}</td><td>{a.explanation}</td></tr>)}</tbody></table>
           {!visible.length&&<p>표시할 승인 의무가 없습니다.</p>}</div>}
       </section>}
       {tab==='contracts'&&!contract&&<div className="landing"><section className="card"><h1>계약 목록</h1><Field label="계약명 또는 상대방 검색" value={query} set={setQuery}/>
@@ -173,11 +259,31 @@ function App() {
             {contract.versions.map(v=><option value={v.id} key={v.id}>v{v.number} · {v.filename}</option>)}</select></label></div>
         <div className="desk">
         <section className="card"><div className="bar"><h2>계약 원문</h2><button onClick={()=>act(()=>download('/versions/'+version.id+'/original',version.filename))}>원본 받기</button></div>
-          {version.state==='ocr_required'&&<p className="alert">텍스트가 없는 페이지가 있습니다. OCR 확인이 필요합니다.</p>}
-          {version.state==='parsed_ocr'&&<p className="notice">OCR 인식 사본입니다. 근거를 원본 PDF와 대조하세요.</p>}
-          <div className="source">{version.blocks.map(b=><article key={b.id} id={'block-'+b.id} className={highlight===b.id?'highlight':''}>
-            <div className="bar"><small>{b.page&&b.page+'쪽 · '}문단 {b.id}</small>{canReview&&<button type="button" aria-pressed={draft.refs.some(r=>r.id===b.id)} onClick={()=>{setHighlight(b.id);setDraft(d=>({...d,refs:d.refs.some(r=>r.id===b.id)?d.refs.filter(r=>r.id!==b.id):[...d.refs,{id:b.id,quote:b.text}]}));}}>근거 {draft.refs.some(r=>r.id===b.id)?'제외':'선택'}</button>}</div>
-            <p>{b.text}</p></article>)}</div>
+          {version.state==='ocr_required'&&<><p className="alert">텍스트가 없는 페이지가 있습니다. OCR 확인이 필요합니다.</p>
+            {canReview&&(settings?.ocr_ready?<button onClick={()=>act(async()=>{
+              const result=await api<{state:string;unresolved_pages:number[]}>('/versions/'+version.id+'/ocr',{method:'POST'});
+              await load(contract.id,version.id,item?.id);
+              if(result.unresolved_pages.length) throw new Error('인식되지 않은 페이지 '+result.unresolved_pages.join(', ')+'쪽을 확인하세요.');
+            },'OCR 인식 문단을 저장했습니다.')}>한국어 OCR 실행</button>:<p>서버에 Tesseract 한국어 언어팩을 설정하세요.</p>)}</>}
+          {version.state==='parsed_ocr'&&<p className="notice">OCR 인식 텍스트가 포함되어 있습니다. 근거를 원본 PDF와 대조하세요.</p>}
+          <div className="source">{version.blocks.map(b=><SourceBlock key={version.id+'-'+b.id} block={b}
+            highlighted={highlight===b.id} references={draft.refs.filter(ref=>ref.id===b.id)} canReference={!!canEdit}
+            add={ref=>{
+              setHighlight(b.id);setDraft(current=>{
+                const match=(other:Ref)=>referenceKey(other)===referenceKey(ref);
+                return {...current,refs:current.refs.some(match)?current.refs.filter(old=>!match(old)):[...current.refs,ref]};
+              });
+            }}
+            saveCorrection={canReview?async(text,reason,previous)=>act(async()=>{
+              const record=await api<Correction>('/versions/'+version.id+'/ocr/'+b.id+'/corrections',
+                write('POST',{text,reason,previous_id:previous}));
+              setContract(current=>current?{...current,versions:current.versions.map(v=>v.id!==version.id?v:{
+                ...v,blocks:v.blocks.map(block=>block.id!==b.id?block:{
+                  ...block,corrections:[...(block.corrections??[]).filter(entry=>entry.id!==record.id),record]
+                })
+              })}:null);
+            },'OCR 보정 이력을 저장했습니다.'):undefined}
+          />)}</div>
           {highlight&&version.blocks.some(b=>b.id===highlight&&b.box)&&<Region version={version.id} block={highlight} token={account.token}/>}
         </section>
         <section className="card"><div className="bar"><h2>의무 검토</h2>{canReview&&<button onClick={()=>pick(null)}>새 의무</button>}</div>
@@ -185,79 +291,206 @@ function App() {
           {!version.obligations.length&&<p>원문에서 근거를 선택해 의무를 등록하세요.</p>}
           {(canReview||item)&&<form className="editor" onSubmit={e=>{e.preventDefault();void act(async()=>{
             const payload={...draft,...(item?{revision:item.revision}:{})};
-            const result=await api<{id:number}>(item?'/obligations/'+item.id:'/versions/'+version.id+'/obligations',write(item?'PUT':'POST',payload));
+            const request=write(item?'PUT':'POST',payload);
+            const headers=new Headers(request.headers);
+            if(!item) {
+              draftRequest.current ||= draftKey();
+              headers.set('Idempotency-Key',draftRequest.current);
+            }
+            const result=await api<{id:number}>(item?'/obligations/'+item.id:'/versions/'+version.id+'/obligations',{...request,headers});
             await refresh();await load(contract.id,version.id,result.id);
           },'의무를 저장했습니다.');}}>
             <h3>{item?'의무 상세':'수동 의무 등록'}</h3>
-            <fieldset disabled={!canReview||item?.progress==='done'}>
+            <fieldset disabled={!canEdit}>
             <div className="pair">{textField('계약상 의무 주체','party')}{textField('수혜 당사자','beneficiary')}{textField('의무 행위','action')}{textField('대상','target')}{textField('내부 담당자','assignee')}{textField('조건','condition')}{textField('예외','exception')}{textField('기한 원문','deadline_text')}</div>
             {draft.condition.trim()&&<label className="check"><input type="checkbox" checked={!!draft.condition_confirmed}
               onChange={e=>setDraft(d=>({...d,condition_confirmed:e.target.checked}))}/>기한 계산에 필요한 조건 충족을 확인했습니다.</label>}
-            <label>기한 유형<select value={draft.rule.kind} onChange={e=>setDraft(d=>({...d,rule:{kind:e.target.value}}))}>
+            <label>기한 유형<select value={draft.rule.kind} onChange={e=>setDraft(d=>({...d,rule:{kind:e.target.value},
+              calendar_id:e.target.value==='relative'?d.calendar_id:null}))}>
               <option value="unknown">미정</option><option value="fixed">고정일</option><option value="relative">사건 상대일</option><option value="monthly">매월 반복</option>
             </select></label>
             {draft.rule.kind==='fixed'&&<div className="pair"><Field label="고정일" type="date" value={draft.rule.date??''} set={s=>rule('date',s||undefined)}/>
-              <Field label="명시된 시각 (서울)" type="time" value={draft.rule.local_time??''} set={s=>rule('local_time',s||undefined)}/></div>}
+              <Field label="명시된 마감 시각" type="time" value={draft.rule.local_time??''} set={s=>setDraft(d=>({
+                ...d,rule:{...d.rule,local_time:s||undefined,time_zone:s?d.rule.time_zone:undefined}
+              }))}/>
+              {draft.rule.local_time&&<label>원문에 명시된 시간대<select value={draft.rule.time_zone??'Asia/Seoul'} onChange={e=>rule('time_zone',e.target.value)}>
+                {timeZones.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>}</div>}
             {draft.rule.kind==='relative'&&<div className="pair">
-              <Field label="기준 사건" value={draft.rule.event??''} set={s=>rule('event',s)}/>
-              <Field label="발생일" type="date" value={draft.events[draft.rule.event??'']??''} set={s=>setDraft(d=>({...d,events:s&&d.rule.event?{[d.rule.event]:s}:{}}))}/>
+              <RelativeEvents draft={draft} setDraft={setDraft}/>
               <Field label="일수" type="number" value={String(draft.rule.days??'')} set={s=>rule('days',s?Number(s):undefined)}/>
               <label>초일<select value={String(draft.rule.inclusive??'')} onChange={e=>rule('inclusive',e.target.value===''?undefined:e.target.value==='true')}><option value="">확인 필요</option><option value="true">포함</option><option value="false">제외</option></select></label>
               <label>일수 종류<select value={draft.rule.unit??''} onChange={e=>rule('unit',e.target.value||undefined)}><option value="">확인 필요</option><option value="calendar">달력일</option><option value="business">사용자 달력 영업일</option></select></label>
               <label>휴일 조정<select value={draft.rule.adjust??''} onChange={e=>rule('adjust',e.target.value||undefined)}><option value="">확인 필요</option><option value="none">없음</option><option value="next">다음 영업일</option><option value="previous">이전 영업일</option></select></label>
-              <HolidayField value={draft.holidays} set={holidays=>setDraft(d=>({...d,holidays}))}/>
+              {!!calendars.length&&<label>영업일 달력<select value={draft.calendar_id??''} onChange={e=>setDraft(d=>({
+                ...d,calendar_id:e.target.value?Number(e.target.value):null
+              }))}><option value="">이 의무의 지정 휴일 사용</option>
+                {calendars.map(calendar=><option key={calendar.id} value={calendar.id}>{calendar.name} v{calendar.revision}</option>)}
+              </select></label>}
+              {!draft.calendar_id&&<HolidayField value={draft.holidays} set={holidays=>setDraft(d=>({...d,holidays}))}/>}
             </div>}
             {draft.rule.kind==='monthly'&&<div className="pair">
               <Field label="반복 시작일" type="date" value={draft.rule.start??''} set={s=>rule('start',s||undefined)}/>
               <Field label="반복 횟수" type="number" value={String(draft.rule.count??'')} set={s=>rule('count',s?Number(s):undefined)}/>
               <label>짧은 달<select value={draft.rule.short_month??''} onChange={e=>rule('short_month',e.target.value||undefined)}><option value="">확인 필요</option><option value="last">월말</option><option value="skip">건너뛰기</option></select></label></div>}
-            {contract.versions.some(v=>v.number<version.number)&&<label>이전 승인 의무<select value={draft.previous_id??''} onChange={e=>setDraft(d=>({...d,previous_id:e.target.value?Number(e.target.value):null}))}><option value="">연결하지 않음</option>{contract.versions.filter(v=>v.number<version.number).flatMap(v=>v.obligations.filter(o=>o.state==='approved').map(o=><option key={o.id} value={o.id}>v{v.number} · {o.data.action}</option>))}</select></label>}
+            {contract.versions.some(v=>v.number<version.number)&&<label>이전 승인 의무<select value={draft.previous_id??''} onChange={e=>setDraft(d=>({...d,previous_id:e.target.value?Number(e.target.value):null}))}><option value="">연결하지 않음</option>{contract.versions.filter(v=>v.number<version.number).flatMap(v=>v.obligations.filter(o=>o.state==='approved'||o.id===item?.data.previous_id).map(o=><option key={o.id} value={o.id}>v{v.number} · {o.data.action}</option>))}</select></label>}
             {textField('확인 사유','reason')}
             </fieldset>
-            <div className="refs">{draft.refs.map(r=><button type="button" key={r.id} onClick={()=>jump(r.id)}>문단 {r.id} · {r.quote}</button>)}</div>
-            {canReview&&item?.progress!=='done'&&<button className="primary">의무 저장</button>}
+            <div className="refs">{draft.refs.map(r=><div className="bar" key={referenceKey(r)}>
+              <button type="button" onClick={()=>jump(r.id)}>문단 {r.id}{r.correction_id&&' · 보정 '+r.correction_id} · {r.quote}</button>
+              {canEdit&&<button type="button" aria-label={'문단 '+r.id+' 구절 제거'} onClick={()=>setDraft(value=>({
+                ...value,refs:value.refs.filter(ref=>referenceKey(ref)!==referenceKey(r))
+              }))}>제거</button>}
+            </div>)}</div>
+            {canEdit&&<><div className="buttons">
+              <button type="button" disabled={!draft.refs.length||!draft.action.trim()} onClick={()=>act(async()=>{
+                const result=await api<Item['schedule']>('/versions/'+version.id+'/obligations/preview',write('POST',draft));
+                setPreview({forDraft:draft,result});
+              })}>기한 계산 미리보기</button><button className="primary">의무 저장</button></div>
+              {preview?.forDraft===draft&&<p className="notice">예상 기한 {preview.result.dates?.join(', ')||'미정'}
+                {preview.result.local_time&&' '+preview.result.local_time+' 서울'} · {preview.result.explanation}</p>}</>}
           </form>}
           {item&&<><div className="status"><strong>{states[item.state]} · {states[item.progress]}</strong>
-            {item.schedule.explanation&&<p>{item.schedule.dates?.join(', ')||'기한 미정'}{item.schedule.local_time&&' '+item.schedule.local_time+' 서울'} · {item.schedule.explanation} · {item.schedule.calendar?.version}</p>}</div>
-          {canReview&&item.progress!=='done'&&<section className="actions"><Field label="검토 메모" value={note} set={setNote}/>
-            <div className="buttons">{['review','approved','rejected'].filter(s=>s!==item.state).map(s=><button key={s} disabled={!note.trim()} onClick={()=>act(async()=>{
-              await api('/obligations/'+item.id+'/review',write('POST',{revision:item.revision,state:s,note}));await refresh();await load(contract.id,version.id,item.id);
+            {item.schedule.explanation&&<p>{item.schedule.dates?.join(', ')||'기한 미정'}{item.schedule.local_time&&' '+item.schedule.local_time+' 서울'} · {item.schedule.explanation} · {item.schedule.calendar?.version}</p>}
+            {item.schedule.source_time&&item.schedule.source_time.zone!=='Asia/Seoul'&&<p>원문 시각 {item.schedule.source_time.date} {item.schedule.source_time.time} · {item.schedule.source_time.zone}</p>}</div>
+          {canReview&&!archived&&(item.progress!=='done'||item.schedule.dates)&&<section className="actions"><Field label="검토 메모" value={note} set={setNote}/>
+            {(item.state!=='approved'||replacePrevious)&&!!item.qualifier_reasons?.length&&<div>
+              <p className="notice">{item.qualifier_reasons.join(' · ')}</p>
+              <label className="check"><input type="checkbox" checked={verifiedQualifiers}
+                onChange={e=>setVerifiedQualifiers(e.target.checked)}/>인용 원문에서 조건·예외의 적용 여부를 확인했습니다.</label>
+            </div>}
+            {(item.state!=='approved'||replacePrevious)&&item.data.rule.kind!=='unknown'&&item.data.refs.some(ref=>ref.source==='ocr')&&
+              <label className="check"><input type="checkbox" checked={verifiedOcrNumbers}
+                onChange={e=>setVerifiedOcrNumbers(e.target.checked)}/>원본 PDF에서 OCR 인식 날짜와 숫자를 확인했습니다.</label>}
+            {prior?.state==='approved'&&item.progress!=='done'&&<label className="check"><input type="checkbox" checked={replacePrevious}
+              onChange={e=>setReplacePrevious(e.target.checked)}/>승인 시 이전 의무 «{prior.data.action}»의 일정을 대체합니다.</label>}
+            <div className="buttons">{['review','approved','rejected','retired'].filter(s=>{
+              if(s==='retired') return !!item.schedule.dates;
+              return item.progress!=='done'&&(s!==item.state||s==='approved'&&replacePrevious);
+            }).map(s=><button key={s} disabled={!note.trim()||s==='approved'&&!!item.qualifier_reasons?.length&&!verifiedQualifiers} onClick={()=>act(async()=>{
+              await api('/obligations/'+item.id+'/review',write('POST',{revision:item.revision,state:s,note,
+                replace_previous:s==='approved'&&replacePrevious,confirm_ocr_numbers:s==='approved'&&verifiedOcrNumbers,
+                confirm_clause_qualifiers:s==='approved'&&verifiedQualifiers}));await refresh();await load(contract.id,version.id,item.id);
             },'검토 상태를 저장했습니다.')}>{states[s]}</button>)}</div></section>}
-          {item.state==='approved'&&canRecord&&<form className="actions" onSubmit={e=>{e.preventDefault();void act(async()=>{
-            await api('/obligations/'+item.id+'/progress',write('POST',{revision:item.revision,state:progress,note,evidence}));await refresh();await load(contract.id,version.id,item.id);
+          {item.state==='approved'&&canRecord&&<form className="actions" onSubmit={e=>{e.preventDefault();
+          const chosenFile=new FormData(e.currentTarget).get('evidence_file');
+          void act(async()=>{
+            const info={revision:item.revision,state:progress,note,evidence,occurrence:occurrence||null};
+            const endpoint='/obligations/'+item.id+'/progress';
+            if(chosenFile instanceof File&&chosenFile.name) {
+              const body=new FormData();body.append('info',JSON.stringify(info));body.append('file',chosenFile);
+              await api(endpoint+'-with-file',{method:'POST',body});
+            } else await api(endpoint,write('POST',info));
+            await refresh();await load(contract.id,version.id,item.id,occurrence);
           },'이행 기록을 저장했습니다.');}}>
-            <h3>이행 기록</h3><label>이행 상태<select value={progress} onChange={e=>setProgress(e.target.value)}>{['todo','doing','done','hold'].map(s=><option value={s} key={s}>{states[s]}</option>)}</select></label>
+            <h3>이행 기록</h3>
+            {!!occurrenceDates.length&&<label>반복 회차<select value={occurrence} onChange={e=>{
+              setOccurrence(e.target.value);setProgress(initialProgress(item.schedule.occurrences?.[e.target.value]??item.progress));
+            }}>{occurrenceDates.map(d=><option key={d} value={d}>{d} · {states[item.schedule.occurrences?.[d]??item.progress]}</option>)}</select></label>}
+            <label>이행 상태<select value={progress} onChange={e=>setProgress(e.target.value)}>{['todo','doing','done','hold'].map(s=><option value={s} key={s}>{states[s]}</option>)}</select></label>
             <Field label="이행 메모" value={note} set={setNote} required/>
-            <Field label="완료 증빙 번호 또는 링크" value={evidence} set={setEvidence} required={progress==='done'}/>
+            <Field label="완료 증빙 번호 또는 링크" value={evidence} set={setEvidence}/>
+            <label>증빙 파일<input key={item.id+'-'+item.revision} name="evidence_file" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt"/></label>
+            {progress==='done'&&<small>완료를 기록하려면 증빙 번호, 링크 또는 파일이 필요합니다.</small>}
             <button>이행 저장</button>
           </form>}
-          <h3>변경 이력</h3><ul className="history">{item.history.map((h,i)=><li key={i}>{new Date(h.at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · {h.by} · {states[h.action]??h.action}{h.note&&' · '+h.note}{h.evidence&&' · 증빙 '+h.evidence}
+          <h3>변경 이력</h3><ul className="history">{item.history.map((h,i)=><li key={i}>{new Date(h.at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · {h.by} · {states[h.action]??h.action}{h.occurrence&&' · '+h.occurrence}{h.note&&' · '+h.note}{h.evidence&&' · 증빙 '+h.evidence}{h.clause_qualifiers_checked&&' · 조건·예외 원문 확인'}
+            {h.attachment&&<button onClick={()=>act(()=>download('/obligations/'+item.id+'/evidence/'+h.attachment!.id,h.attachment!.filename))}>{h.attachment.filename} 받기</button>}
             {h.schedule_before&&h.schedule_proposed&&(' · 변경 전 '+(h.schedule_before.join(', ')||'미정')+' → 변경안 '+(h.schedule_proposed.join(', ')||'미정'))}</li>)}</ul></>}
         </section></div>
         <div className="desk supplementary"><section className="card"><h2>문서 버전 비교</h2>
-          {contract.versions.length<2?<p>비교할 이전 문서가 없습니다.</p>:<VersionDiff previous={contract.versions.find(v=>v.number===version.number-1)} current={version}/>}
+          {contract.versions.length<2?<p>비교할 이전 문서가 없습니다.</p>:<VersionDiff key={version.id}
+            previous={contract.versions.find(v=>v.number===version.number-1)} current={version}
+            api={api} jump={jump} openPrior={(prior,block)=>act(async()=>{await load(contract.id,prior);jump(block);})}/>}
           {canReview&&<form onSubmit={e=>{e.preventDefault();const body=new FormData(e.currentTarget);void act(async()=>{const v=await api<{version:number}>('/contracts/'+contract.id+'/versions',{method:'POST',body});await load(contract.id,v.version);},'문서 버전을 추가했습니다.');}}>
             <label>새 버전 파일<input name="file" type="file" accept=".txt,.pdf,.docx" required/></label>
             <label className="check"><input type="checkbox" name="ocr" value="true"/>별도 OCR 처리본</label><button>버전 추가</button></form>}
         </section><section className="card"><h2>분석과 근거 검색</h2>
           <p>{version.job?states[version.job.state]:settings?.ready?'분석을 시작할 수 있습니다.':'모델 연결 설정이 필요합니다.'}</p>
           {version.job?.state==='failed'&&<p className="alert">{version.job.details.error==='JSONDecodeError'?'모델이 읽을 수 있는 형식으로 답하지 못했습니다.':'모델 연결 또는 근거 검증에 실패했습니다.'}</p>}
-          {settings?.external&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>OpenAI에 선택 버전 원문, 문단 위치 및 입력한 질문을 전송하는 데 동의합니다.</label>}
-          <div className="buttons">{canReview&&settings?.ready&&!['waiting','finished'].includes(version.job?.state??'')&&<button onClick={()=>act(async()=>{
-            try {await api('/versions/'+version.id+'/analyze',write('POST',{consent}));} finally {await load(contract.id,version.id);}
-          },'분석 결과를 검토할 수 있습니다.')}>{version.job?.state==='failed'?'분석 재시도':'모델 분석'}</button>}
-          {canReview&&version.job?.state==='waiting'&&<button onClick={()=>act(async()=>{
-            await api('/versions/'+version.id+'/finish-review',{method:'POST'});await load(contract.id,version.id);
+          {!!version.job?.details.issue_count&&<><p className="alert">분석 또는 근거 검증 누락 {version.job.details.issue_count}건을 수동으로 확인하세요.</p>
+            <div className="buttons">{Array.from(new Set(version.job.details.issues?.flatMap(issue=>issue.blocks))).map(id=>
+              <button key={id} onClick={()=>jump(id)}>문단 {id}</button>)}</div></>}
+          {canReview&&version.job?.state==='waiting'&&!!version.job.details.issue_count&&
+            <label className="check"><input type="checkbox" checked={partialReviewed} onChange={e=>setPartialReviewed(e.target.checked)}/>분석이 누락된 문단을 수동으로 검토했습니다.</label>}
+          {settings?.external&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>이번 작업에 한해 OpenAI에 선택 버전 원문, 문단 위치 및 입력한 질문을 전송하는 데 동의합니다.</label>}
+          <div className="buttons">{canReview&&settings?.ready&&!['waiting','finished'].includes(version.job?.state??'')&&<button
+            disabled={(settings.external&&!consent)||(isPendingAnalysis(version.job?.state)&&activeAnalysis!==false)} onClick={()=>act(async()=>{
+            setConsent(false);setPartialReviewed(false);
+            const queued=await api<{state:string;active:boolean}>('/versions/'+version.id+'/analyze',write('POST',{consent,background:true}));
+            const [detail,summaries]=await Promise.all([api<Contract>('/contracts/'+contract.id),api<Summary[]>('/contracts')]);
+            setContract(detail);setList(summaries);setActiveAnalysis(queued.active);
+          },'분석 요청을 등록했습니다.')}>{version.job?.state==='failed'?'분석 재시도':isPendingAnalysis(version.job?.state)?
+            activeAnalysis===false?'분석 이어서 실행':states[version.job!.state]:'모델 분석'}</button>}
+          {canReview&&version.job?.state==='waiting'&&<button disabled={!!version.job.details.issue_count&&!partialReviewed} onClick={()=>act(async()=>{
+            await api('/versions/'+version.id+'/finish-review',write('POST',{acknowledge_partial:partialReviewed}));await load(contract.id,version.id);
           },'모델 후보 검토를 마쳤습니다.')}>분석 검토 마치기</button>}</div>
-          <form onSubmit={e=>{e.preventDefault();void act(async()=>{setAnswer(null);setAnswer(await api<Answer>('/versions/'+version.id+'/ask',write('POST',{text:question,consent})));});}}>
+          <form onSubmit={e=>{e.preventDefault();void act(async()=>{setConsent(false);setAnswer(null);setAnswer(await api<Answer>('/versions/'+version.id+'/ask',write('POST',{text:question,consent})));});}}>
             <Field label="질문" value={question} set={setQuestion} required/><button>근거 조회</button></form>
-          {answer&&<div className="refs"><p>{answer.answer}</p>{answer.refs?.map(r=><button key={r.id} onClick={()=>jump(r.id)}>문단 {r.id} · {r.text}</button>)}
+          {answer&&<div className="refs">{answer.verified_answer?<blockquote>{answer.answer}</blockquote>:<p>{answer.answer}</p>}{answer.refs?.map(r=><button key={r.id} onClick={()=>jump(r.id)}>문단 {r.id} · {r.text}</button>)}
             {answer.items?.map((i,index)=><div key={index}>{i.date} · {i.action} {i.refs.map(r=><button key={r.id} onClick={()=>jump(r.id)}>문단 {r.id}</button>)}</div>)}</div>}
         </section></div>
       </>}
       </fieldset>}
     </main>
   </>;
+}
+function SourceBlock({block,highlighted,references,canReference,add,saveCorrection}:{
+  block:Block;highlighted:boolean;references:Ref[];canReference:boolean;add:(ref:Ref)=>void;
+  saveCorrection?:(text:string,reason:string,previous:number|null)=>Promise<void>;
+}) {
+  const latest=block.corrections?.at(-1);
+  const [open,setOpen]=useState(false);
+  const [corrected,setCorrected]=useState('');
+  const [reason,setReason]=useState('');
+  const [selectionNote,setSelectionNote]=useState('');
+  const correctionLabel=React.useId();
+  const paragraph=React.useRef<HTMLParagraphElement>(null);
+  const whole:Ref={id:block.id,quote:block.text,start:0};
+  const chosen=references.some(ref=>referenceKey(ref)===referenceKey(whole));
+  function selectText() {
+    const selection=window.getSelection();
+    const container=paragraph.current;
+    if(!container||!selection||selection.rangeCount!==1) return;
+    const range=selection.getRangeAt(0);
+    const quote=range.toString();
+    if(!quote.trim()||!container.contains(range.startContainer)||!container.contains(range.endContainer)) {
+      setSelectionNote('현재 문단에서 인용할 글을 드래그해 선택하세요.');
+      return;
+    }
+    const prefix=document.createRange();
+    prefix.selectNodeContents(container);
+    prefix.setEnd(range.startContainer,range.startOffset);
+    add({id:block.id,quote,start:Array.from(prefix.toString()).length});
+    setSelectionNote('');
+    selection.removeAllRanges();
+  }
+  const cited=highlighted?references.find(ref=>!ref.correction_id):undefined;
+  const characters=Array.from(block.text);
+  const start=cited?.start??0;
+  const end=start+Array.from(cited?.quote??'').length;
+  return <article id={'block-'+block.id} className={highlighted?'highlight':''}>
+    <div className="bar"><small>{block.page&&block.page+'쪽 · '}문단 {block.id}{block.source==='ocr'&&' · OCR 인식'}</small>
+      {canReference&&<button type="button" aria-pressed={chosen} onClick={()=>add(whole)}>근거 {chosen?'제외':'선택'}</button>}</div>
+    <p ref={paragraph}>{cited?<>{characters.slice(0,start).join('')}<mark>{characters.slice(start,end).join('')}</mark>{characters.slice(end).join('')}</>:block.text}</p>
+    {canReference&&<button type="button" onMouseDown={e=>e.preventDefault()} onClick={selectText}>선택한 구절 추가</button>}
+    {selectionNote&&<p role="status">{selectionNote}</p>}
+    {block.source==='ocr'&&<>
+      {!!block.corrections?.length&&<details open={highlighted&&references.some(ref=>!!ref.correction_id)}>
+        <summary>OCR 보정 이력 {block.corrections.length}건</summary>
+        {block.corrections.map(entry=><div key={entry.id}>
+          <small>보정 {entry.id} · {entry.by} · {entry.reason}</small><p>{entry.text}</p>
+          {canReference&&<button type="button" onClick={()=>add({id:block.id,quote:entry.text,start:0,correction_id:entry.id})}>보정 {entry.id} 근거 선택</button>}
+        </div>)}
+      </details>}
+      {saveCorrection&&<button type="button" onClick={()=>{setOpen(!open);setCorrected(latest?.text??block.text);setReason('');}}>OCR 보정 {open?'닫기':'기록'}</button>}
+      {open&&saveCorrection&&<form onSubmit={e=>{e.preventDefault();void saveCorrection(corrected,reason,latest?.id??null);}}>
+        <label htmlFor={correctionLabel}>보정 텍스트</label>
+        <textarea id={correctionLabel} value={corrected} onChange={e=>setCorrected(e.target.value)} maxLength={5000} rows={4} required/>
+        <Field label="원본 대조 사유" value={reason} set={setReason} required/>
+        <button disabled={corrected===(latest?.text??block.text)}>보정 저장</button>
+      </form>}
+    </>}
+  </article>;
 }
 function Region({version,block,token}:{version:number;block:number;token:string}) {
   const [image,setImage]=useState<string|null>(null);
@@ -302,8 +535,45 @@ function Admin({api,contracts,act}:{api:Api;contracts:Summary[];act:(fn:()=>Prom
         await loadAccess(contract);
       },'접근 권한을 변경했습니다.')}>{access.members.includes(member.id)?'접근 철회':'접근 부여'}</button>}</li>)}</ul>
     {activity&&<><h2>달력과 분석 실행</h2><p>{activity.calendar.version} · 토·일 휴무. 지정 휴일은 의무 검토에서 관리합니다.</p>
-      {activity.evaluation&&<p>합성 CPU 평가 {activity.evaluation.count}건 · 의무 추출 F1 기본 {activity.evaluation.base} · LoRA {activity.evaluation.lora}</p>}
+      {activity.evaluation&&<p>합성 {activity.evaluation.device==='cuda'?'GPU':'CPU'} 시험 {activity.evaluation.count}건 · 의무 추출 F1 기본 {activity.evaluation.base?.toFixed(2)??'미정'} · LoRA {activity.evaluation.lora?.toFixed(2)??'미정'}</p>}
       {activity.analyses.length===0?<p>분석 실행 기록이 없습니다.</p>:<ul>{activity.analyses.map(run=><li key={run.id}>{run.title} v{run.version} · {states[run.state]} · {run.model}</li>)}</ul>}</>}
+  </section>;
+}
+function CalendarAdmin({profiles,api,act,reload,open}:{
+  profiles:CalendarProfile[];api:Api;act:(fn:()=>Promise<void>,message?:string)=>Promise<void>;
+  reload:()=>Promise<void>;open:(item:CalendarImpact['items'][number])=>void;
+}) {
+  const [chosen,setChosen]=useState<number|null>(null);
+  const [name,setName]=useState('');
+  const [weekend,setWeekend]=useState<number[]>([5,6]);
+  const [holidays,setHolidays]=useState<string[]>([]);
+  const [impact,setImpact]=useState<CalendarImpact|null>(null);
+  const latest=profiles.filter((profile,i)=>profiles.findIndex(p=>p.name_key===profile.name_key)===i);
+  function useProfile(profile?:CalendarProfile) {
+    setChosen(profile?.id??null);setName(profile?.name??'');
+    setWeekend(profile?.weekend??[5,6]);setHolidays(profile?.holidays??[]);setImpact(null);
+  }
+  return <section className="actions"><h2>영업일 달력 관리</h2>
+    <form onSubmit={e=>{e.preventDefault();void act(async()=>{
+      const profile=await api<CalendarProfile>('/admin/calendars',write('POST',{name,weekend,holidays,previous_id:chosen}));
+      await reload();useProfile(profile);
+      setImpact(await api<CalendarImpact>('/admin/calendars/'+profile.id+'/impact'));
+    },'달력 버전을 저장했습니다.');}}>
+      <label>달력 원본<select value={chosen??''} onChange={e=>useProfile(latest.find(p=>p.id===Number(e.target.value)))}>
+        <option value="">새 달력 만들기</option>{latest.map(profile=><option value={profile.id} key={profile.id}>{profile.name} v{profile.revision}</option>)}
+      </select></label>
+      <label>달력 이름<input value={name} disabled={!!chosen} onChange={e=>setName(e.target.value)} maxLength={120} required/></label>
+      <fieldset><legend>휴무 요일</legend><div className="buttons">{['월','화','수','목','금','토','일'].map((label,i)=>
+        <label className="check" key={i}><input type="checkbox" checked={weekend.includes(i)} onChange={()=>
+          setWeekend(days=>days.includes(i)?days.filter(d=>d!==i):[...days,i])}/>{label}</label>)}</div></fieldset>
+      <HolidayField value={holidays} set={setHolidays}/>
+      <div className="buttons"><button disabled={!name.trim()||weekend.length===7}>{chosen?'새 버전 저장':'달력 만들기'}</button>
+        {chosen&&<button type="button" onClick={()=>act(async()=>setImpact(await api<CalendarImpact>('/admin/calendars/'+chosen+'/impact')))}>
+          재검토 대상 확인</button>}</div>
+    </form>
+    {impact&&<>{impact.items.length?<><p>{impact.calendar}를 적용하면 아래 일정이 달라집니다. 의무에서 달력 버전을 변경하고 재승인하세요.</p>
+      <ul>{impact.items.map(entry=><li key={entry.id}><button onClick={()=>open(entry)}>{entry.title} · {entry.action}</button> {entry.before.join(', ')||'미정'} → {entry.after.join(', ')||'미정'}</li>)}</ul></>:
+      <p>날짜가 달라지는 승인 의무가 없습니다.</p>}</>}
   </section>;
 }
 function HolidayField({value,set}:{value:string[];set:(value:string[])=>void}) {
@@ -312,20 +582,75 @@ function HolidayField({value,set}:{value:string[];set:(value:string[])=>void}) {
     <button type="button" disabled={!day||value.includes(day)} onClick={()=>{set([...value,day]);setDay('');}}>휴일 추가</button>
     {value.map(d=><button type="button" key={d} onClick={()=>set(value.filter(v=>v!==d))}>{d} 제거</button>)}</div>;
 }
-function VersionDiff({previous,current}:{previous?:Version;current:Version}) {
+function RelativeEvents({draft,setDraft}:{draft:Draft;setDraft:React.Dispatch<React.SetStateAction<Draft>>}) {
+  const policy=draft.rule.event_policy??'single';
+  const options=draft.rule.event_options??[];
+  function setDate(name:string,date:string) {
+    if(!name) return;
+    setDraft(current=>{
+      const events={...current.events};
+      if(date) events[name]=date;else delete events[name];
+      return {...current,events};
+    });
+  }
+  return <>
+    <label>기준 사건 계산 방식<select value={policy} onChange={e=>{
+      const value=e.target.value;
+      setDraft(current=>({...current,rule:{...current.rule,event_policy:value,
+        event_options:options.length?options:[draft.rule.event??'','']}}));
+    }}>
+      <option value="single">하나의 사건</option><option value="all_latest">모든 사건 중 가장 늦은 날</option>
+      <option value="any_earliest">모든 사건 중 가장 이른 날</option>
+    </select></label>
+    {policy==='single'?<>
+      <Field label="기준 사건" value={draft.rule.event??''} set={event=>setDraft(current=>({...current,rule:{...current.rule,event}}))}/>
+      <Field label="발생일" type="date" value={draft.events[draft.rule.event??'']??''} set={date=>setDate(draft.rule.event??'',date)}/>
+    </>:<>
+      {options.map((name,index)=><React.Fragment key={index}>
+        <Field label={'기준 사건 '+(index+1)} value={name} required set={value=>setDraft(current=>({...current,rule:{
+          ...current.rule,event_options:options.map((label,i)=>i===index?value:label)
+        }}))}/>
+        <Field label={'발생일 '+(index+1)} type="date" value={draft.events[name]??''} set={date=>setDate(name,date)}/>
+        {options.length>2&&<button type="button" onClick={()=>setDraft(current=>({...current,rule:{
+          ...current.rule,event_options:options.filter((_,i)=>i!==index)
+        }}))}>사건 {index+1} 제거</button>}
+      </React.Fragment>)}
+      {options.length<5&&<button type="button" onClick={()=>setDraft(current=>({...current,rule:{
+        ...current.rule,event_options:[...options,'']
+      }}))}>기준 사건 추가</button>}
+    </>}
+  </>;
+}
+function VersionDiff({previous,current,api,jump,openPrior}:{
+  previous?:Version;current:Version;api:Api;jump:(id:number)=>void;openPrior:(version:number,block:number)=>void;
+}) {
+  const [diff,setDiff]=useState<Comparison|null>(null);
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    if(!previous) return;
+    let active=true;
+    api<Comparison>('/versions/'+current.id+'/comparison').then(result=>{if(active) setDiff(result);})
+      .catch((reason:Error)=>{if(active) setError(reason.message);});
+    return ()=>{active=false;};
+  },[current.id,previous?.id]);
   if(!previous) return <p>직전 문서 버전이 없습니다.</p>;
-  const priorTexts=new Set(previous.blocks.map(b=>b.text));
-  const currentTexts=new Set(current.blocks.map(b=>b.text));
-  const added=current.blocks.filter(b=>!priorTexts.has(b.text));
-  const removed=previous.blocks.filter(b=>!currentTexts.has(b.text));
   const linked=new Set(current.obligations.map(o=>o.data.previous_id));
-  const priorApproved=previous.obligations.filter(o=>o.state==='approved');
+  const priorApproved=previous.obligations.filter(o=>['approved','superseded','retired'].includes(o.state));
   const compare=(draft:Draft)=>[draft.action,draft.party,draft.condition,draft.deadline_text].filter(Boolean).join(' · ');
-  return <><p>v{previous.number} → v{current.number} · 추가 문단 {added.length}개 · 제거 문단 {removed.length}개</p>
-    <details><summary>변경 원문 확인</summary><ul>{added.map(b=><li key={'add'+b.id}>추가 · {b.text}</li>)}{removed.map(b=><li key={'remove'+b.id}>제거 · {b.text}</li>)}</ul></details>
+  const labels={added:'추가 후보',removed:'삭제 후보',changed:'변경 후보'};
+  return <><p>v{previous.number} → v{current.number}</p>
+    {error&&<p role="alert">{error}</p>}
+    {!diff&&!error&&<p>변경 범위를 불러오는 중입니다.</p>}
+    {diff&&(!diff.ops.length?<p>문단 순서와 텍스트가 일치합니다.</p>:
+      <details><summary>변경 범위 {diff.ops.length}곳</summary>{diff.ops.map((op,index)=><section key={index} className="actions">
+        <strong>{labels[op.kind]}</strong>
+        <div className="pair">
+          <div>{op.before.map(b=><p key={b.id}><button onClick={()=>openPrior(previous.id,b.id)}>이전 문단 {b.id}</button> {b.text}</p>)}</div>
+          <div>{op.after.map(b=><p key={b.id}><button onClick={()=>jump(b.id)}>현재 문단 {b.id}</button> {b.text}</p>)}</div>
+        </div></section>)}</details>)}
     <ul>{current.obligations.filter(o=>o.state!=='rejected').map(o=>{
       const prior=priorApproved.find(item=>item.id===o.data.previous_id);
       return <li key={'current'+o.id}>{prior?'연결된 의무 · '+compare(prior.data)+' → '+compare(o.data):'추가 또는 연결 검토 · '+compare(o.data)}</li>;
-    })}{priorApproved.filter(o=>!linked.has(o.id)).map(o=><li key={'prior'+o.id}>삭제 또는 연결 검토 · {compare(o.data)}</li>)}</ul></>;
+    })}{priorApproved.filter(o=>o.state==='approved'&&!linked.has(o.id)).map(o=><li key={'prior'+o.id}>삭제 또는 연결 검토 · {compare(o.data)}</li>)}</ul></>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

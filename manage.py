@@ -13,7 +13,7 @@ from api import add_version, change, checked, Draft, plan
 from documents import parse
 from sample_data import SAMPLES
 from security import password_hash
-from store import access, configure, contracts, jobs, now, obligations, sessions, transaction, users, versions
+from store import access, configure, contracts, evidence_files, jobs, now, obligations, sessions, transaction, users, versions
 
 def create_user(connection, name, password, role):
     found = connection.execute(select(users.c.id).where(users.c.name == name)).scalar()
@@ -73,6 +73,8 @@ def purge(connection, identifier, confirm):
         versions.c.contract_id == identifier)).all()
     version_ids = [row.id for row in rows]
     tables = [(jobs, jobs.c.version_id.in_(version_ids)),
+              (evidence_files, evidence_files.c.obligation_id.in_(select(obligations.c.id).where(
+                  obligations.c.version_id.in_(version_ids)))),
               (obligations, obligations.c.version_id.in_(version_ids)),
               (versions, versions.c.contract_id == identifier),
               (access, access.c.contract_id == identifier),
@@ -108,6 +110,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("upgrade")
     commands.add_parser("seed-demo")
+    move = commands.add_parser("migrate-sqlite")
+    move.add_argument("path")
     reset = commands.add_parser("reset-demo")
     reset.add_argument("--yes", action="store_true", required=True)
     cleanup = commands.add_parser("purge-contract")
@@ -121,6 +125,13 @@ def main():
         command.upgrade(Config("alembic.ini"), "head")
         return
     engine = configure()
+    if args.command == "migrate-sqlite":
+        from transfer import sqlite_to_postgres
+        try:
+            print(sqlite_to_postgres(args.path, engine))
+        finally:
+            engine.dispose()
+        return
     with transaction(engine) as connection:
         if args.command == "purge-contract":
             result = purge(connection, args.id, args.confirm)
@@ -141,7 +152,7 @@ def main():
                 if any(name not in {"demo", "reviewer", "assignee", "viewer"} for name in
                        connection.execute(select(users.c.name)).scalars()):
                     parser.error("일반 계정이 있는 DB는 초기화할 수 없습니다.")
-                for table in (jobs, obligations, versions, access, contracts, sessions, users):
+                for table in (jobs, evidence_files, obligations, versions, access, contracts, sessions, users):
                     connection.execute(table.delete())
             seed(connection)
     if args.command == "purge-contract" and result:
