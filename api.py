@@ -864,7 +864,7 @@ def create_app(engine=None):
 
     def save_progress(identifier, data, request, attachment=None):
         with transaction(engine) as connection:
-            user, _, row = obligation_for(connection, request, identifier)
+            user, version, row = obligation_for(connection, request, identifier)
             permit_progress(user, row)
             if data.state == "done" and not (data.evidence.strip() or attachment):
                 raise ValueError("완료 증빙을 입력하세요.")
@@ -880,6 +880,8 @@ def create_app(engine=None):
                     and last.get("attachment", {}).get("sha") == digest and last["by"] == user["name"]):
                 return row
             audit = {**change(user, data.state, data.note, data.evidence), "kind": "progress", "occurrence": day}
+            if data.state == "done" and ocr_review_context(row, version["blocks"])[0]:
+                raise HTTPException(409, "최근 OCR 보정과 저장된 근거를 검토자가 대조·확인한 뒤 완료를 기록하세요.")
             if attachment:
                 if data.revision != row["revision"]:
                     raise HTTPException(409, "다른 변경 사항이 있습니다. 새로고침한 후 다시 시도하세요.")

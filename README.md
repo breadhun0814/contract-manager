@@ -86,6 +86,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start-demo.ps1
 
 앞쪽에 인식 실패 페이지가 몰려 있으면 **OCR 시작 페이지**를 지정해 뒤 본문부터 처리할 수 있습니다. 기본값은 1이며 해당 시작 쪽 이후의 미처리 비백색 페이지를 최대 20쪽 인식합니다. 앞쪽 미해결 페이지도 계속 안내하므로 원본을 대조해 별도 OCR 처리본 등으로 보완합니다. 읽은 페이지의 텍스트·보정은 재처리하지 않습니다.
 
+최근 OCR 보정과의 검토 확인이 남아 있으면 새 완료 기록을 저장할 수 없습니다. 검토자가 원본과 대조해 확인한 뒤 완료를 기록합니다. 진행·보류·다시 열기는 사용할 수 있으며, 보정 전에 완료한 기록의 동일 재전송은 기존 기록을 반환합니다.
+
 ## 로컬 모델 연결
 
 모델 설정 없이 합성 데모와 수동 검토, 원문 키워드 검색을 사용할 수 있습니다. Qwen 추출과 다국어 E5 임베딩을 시험하려면 Windows PowerShell에서 아래 명령을 실행합니다. 공개 모델 다운로드는 약 1.4 GB입니다. 프로젝트에 Qwen LoRA 어댑터와 평가 기록을 포함했습니다. [Qwen 모델 카드](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) · [다국어 E5 모델 카드](https://huggingface.co/intfloat/multilingual-e5-small)
@@ -190,6 +192,8 @@ Chrome OCR 검사용 합성 PDF는 `python -m tests.browser_ocr_fixture --font '
 ```
 
 반복 안정성 검사에 `--retain-contracts 20`을 더하면 처리한 합성 계약을 20건씩 유지하며 오래된 계약을 차례로 삭제합니다. 계약 ID를 새로 발급하면서 여러 검색 컬렉션을 함께 열고 닫는 경우를 확인합니다. 끝에는 남은 계약·컬렉션·분석 체크포인트 0건과 완료 회수만큼의 삭제를 검사합니다. 완료한 주기가 없으면 성공으로 기록하지 않습니다.
+
+ML 가상환경의 `python -m tests.queue_model_rehearsal --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5`는 실제 모델을 사용해 활성 분석 8건, 초과 요청 보류, 중복 요청, 용량 해제 후 재접수를 검사합니다. ASGI API 검사이며 네트워크 처리량 시험은 아닙니다. OCR 환경을 설정한 같은 환경에서 `python -m tests.ocr_resource_rehearsal`을 실행하면 최대 100쪽의 흰색 PDF와 페이지 수·크기 거부 경계를 확인하고 메모리 표본을 남깁니다.
 
 ## 운영 계정 및 PostgreSQL
 

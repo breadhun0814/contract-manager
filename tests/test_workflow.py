@@ -28,7 +28,7 @@ from deadlines import calculate
 from documents import parse
 from evidence import guarded_candidates
 from manage import create_user, purge, seed
-from store import configure, evidence_files, jobs, obligations, sessions, transaction, versions
+from store import access, configure, evidence_files, jobs, obligations, sessions, transaction, versions
 
 class DeadlineTests(unittest.TestCase):
     def test_named_actor_and_exemption_keep_temporal_evidence_scoped(self):
@@ -1060,9 +1060,9 @@ class WorkflowTests(unittest.TestCase):
         later = self.upload_version("without-correction.txt", (raw + "\n별도 버전 자료").encode())
         self.assertEqual(self.post(f"/versions/{later}/ask", {"text": "접수증 교부 날짜는?"}).json()["refs"], [])
 
-    def approved_synthetic_ocr_item(self):
+    def approved_synthetic_ocr_item(self, assignee="owner"):
         version, raw = self.synthetic_ocr_search_version()
-        payload = {"party": "구매자", "assignee": "owner", "action": "시료 인도",
+        payload = {"party": "구매자", "assignee": assignee, "action": "시료 인도",
                    "rule": {"kind": "fixed", "date": "2076-01-12"}, "refs": [{"id": 1, "quote": raw}]}
         created = self.post(f"/versions/{version}/obligations", payload)
         created.raise_for_status()
@@ -1070,6 +1070,75 @@ class WorkflowTests(unittest.TestCase):
             "state": "approved", "revision": 1, "note": "원본 PDF 숫자 대조", "confirm_ocr_numbers": True})
         approved.raise_for_status()
         return version, raw, approved.json(), payload
+
+    def test_pending_ocr_review_blocks_new_completion_but_preserves_recorded_retries(self):
+        with transaction(self.engine) as connection:
+            worker = create_user(connection, "worker", "secret", "assignee")
+            connection.execute(access.insert().values(contract_id=self.contract, user_id=worker))
+        worker = self.auth("worker")
+        version, raw, item, _ = self.approved_synthetic_ocr_item(assignee="worker")
+        correction = f"/versions/{version}/ocr/1/corrections"
+        self.post(correction, {"text": raw.replace("01-12", "01-21"), "reason": "합성 날짜 대조"}).raise_for_status()
+        path = f"/obligations/{item['id']}/progress"
+        done = {"state": "done", "revision": item["revision"], "note": "완료 전 대조", "evidence": "합성 증빙"}
+        self.assertEqual(self.post(path, done, worker).status_code, 409)
+        response = self.client.post("/api" + path + "-with-file", headers=worker,
+            data={"info": json.dumps(done)}, files={"file": ("proof.txt", b"synthetic-proof")})
+        self.assertEqual(response.status_code, 409)
+        with self.engine.connect() as connection:
+            self.assertEqual(connection.execute(select(evidence_files.c.id)).all(), [])
+        doing = self.post(path, {**done, "state": "doing"}, worker)
+        doing.raise_for_status()
+        reviewed = self.post(f"/obligations/{item['id']}/review", {"state": "approved", "revision": doing.json()["revision"],
+            "note": "최신 보정과 대조해 기존 근거 유지", "confirm_ocr_numbers": True, "ocr_review_versions": {"1": 1}})
+        reviewed.raise_for_status()
+        done["revision"] = reviewed.json()["revision"]
+        def attach():
+            return self.client.post("/api" + path + "-with-file", headers=worker,
+                data={"info": json.dumps(done)}, files={"file": ("proof.txt", b"synthetic-proof")})
+        completed = attach()
+        completed.raise_for_status()
+        self.post(correction, {"text": raw.replace("01-12", "01-28"), "previous_id": 1, "reason": "완료 이후 보정"}).raise_for_status()
+        retry = attach()
+        self.assertEqual(retry.status_code, 200, retry.text)
+        self.assertEqual(retry.json()["revision"], completed.json()["revision"])
+        with self.engine.connect() as connection:
+            self.assertEqual(len(connection.execute(select(evidence_files.c.id)).all()), 1)
+        reopened = self.post(path, {**done, "state": "doing", "revision": completed.json()["revision"]}, worker)
+        reopened.raise_for_status()
+        self.assertEqual(self.post(path, {**done, "revision": reopened.json()["revision"]}, worker).status_code, 409)
+
+    def test_pending_ocr_review_blocks_a_new_monthly_completion_but_keeps_retry(self):
+        raw = "가상 운영자는 2079-01-31부터 매월 자료를 제출한다."
+        version = self.upload_version("monthly-ocr-review.txt", raw.encode())
+        with transaction(self.engine) as connection:
+            blocks = connection.scalar(select(versions.c.blocks).where(versions.c.id == version))
+            blocks = [{**block, "source": "ocr", "engine": "test", "language": "kor"} for block in blocks]
+            connection.execute(versions.update().where(versions.c.id == version).values(blocks=blocks, state="parsed_ocr"))
+        created = self.post(f"/versions/{version}/obligations", {"action": "자료 제출", "assignee": "owner",
+            "rule": {"kind": "monthly", "start": "2079-01-31", "count": 2, "short_month": "last"},
+            "refs": [{"id": 1, "quote": raw}]})
+        created.raise_for_status()
+        identifier = created.json()["id"]
+        review = f"/obligations/{identifier}/review"
+        approved = self.post(review, {"state": "approved", "revision": 1, "note": "합성 원본 대조", "confirm_ocr_numbers": True})
+        approved.raise_for_status()
+        progress = f"/obligations/{identifier}/progress"
+        january = {"state": "done", "revision": approved.json()["revision"], "note": "1월 이행 확인",
+                   "occurrence": "2079-01-31", "evidence": "합성 1월 증빙"}
+        completed = self.post(progress, january)
+        completed.raise_for_status()
+        self.post(f"/versions/{version}/ocr/1/corrections", {"text": raw.replace("자료", "합성 자료"), "reason": "합성 보정 추가"}).raise_for_status()
+        retry = self.post(progress, january)
+        self.assertEqual(retry.json()["revision"], completed.json()["revision"])
+        february = {**january, "revision": completed.json()["revision"], "occurrence": "2079-02-28", "note": "2월 이행 확인"}
+        self.assertEqual(self.post(progress, february).status_code, 409)
+        reviewed = self.post(review, {"state": "approved", "revision": completed.json()["revision"],
+            "note": "보정 대조와 기존 회차 유지", "confirm_ocr_numbers": True, "ocr_review_versions": {"1": 1}})
+        reviewed.raise_for_status()
+        finished = self.post(progress, {**february, "revision": reviewed.json()["revision"]})
+        finished.raise_for_status()
+        self.assertEqual(finished.json()["schedule"]["occurrences"], {"2079-01-31": "done", "2079-02-28": "done"})
 
     def test_later_ocr_correction_requeues_approved_evidence_until_versioned_review(self):
         version, raw, item, _ = self.approved_synthetic_ocr_item()

@@ -454,7 +454,8 @@ function App() {
             <Field label="완료 증빙 번호 또는 링크" value={evidence} set={setEvidence}/>
             <label>증빙 파일<input key={item.id+'-'+item.revision} name="evidence_file" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt"/></label>
             {progress==='done'&&<small>완료를 기록하려면 증빙 번호, 링크 또는 파일이 필요합니다.</small>}
-            <button>이행 저장</button>
+            {progress==='done'&&!!ocrUpdates.length&&<p className="alert">완료 기록 전에 검토자가 최근 OCR 보정과 저장된 근거를 대조·확인해야 합니다.</p>}
+            <button disabled={progress==='done'&&!!ocrUpdates.length}>이행 저장</button>
           </form>}
           <h3>변경 이력</h3><ul className="history">{item.history.map((h,i)=><li key={i}>{new Date(h.at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · {h.by} · {states[h.action]??h.action}{h.occurrence&&' · '+h.occurrence}{h.note&&' · '+h.note}{h.evidence&&' · 증빙 '+h.evidence}{h.clause_qualifiers_checked&&' · 조건·예외 원문 확인'}{h.unlinked_clause_candidates?.length&&' · 근거에 연결하지 않은 후보 문단 '+h.unlinked_clause_candidates.join(', ')}
             {h.unlinked_clause_candidate_details?.map(candidate=><p className="muted" key={candidate.id}>문단 {candidate.id} · {candidate.reason}</p>)}
