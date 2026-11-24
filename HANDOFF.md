@@ -19,6 +19,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-demo.ps1
 4. 실제 로컬 AI가 필요하면 README의 **로컬 모델 연결**을 따라 Qwen과 E5를 새 컴퓨터에 내려받습니다. Windows에서 PyTorch 설치 경로가 너무 길면 같은 절의 짧은 가상환경 경로를 사용합니다. v3 LoRA 어댑터는 저장소의 `evaluation/adapter-qwen-ko-v3`에 있습니다. 한국어 OCR은 Tesseract와 `kor`·`eng` 언어 데이터를 새 컴퓨터에 설치한 뒤 경로를 설정합니다.
 5. 코드를 수정할 때는 이 폴더를 Codex 작업 폴더로 열고 [AGENTS.md](AGENTS.md), [PLAN.md](PLAN.md), 이 문서를 읽습니다. 화면을 다시 빌드할 때는 Node.js 22.12 이상과 npm을 준비하고 `setup-demo.ps1 -BuildFrontend -SetupOnly`를 실행합니다.
 
+## 설치 사전 진단
+
+앱을 정상 종료한 뒤 실행 환경을 설정하고 `python doctor.py --check-ocr --output runs/installation-check.json`을 실행합니다. 데모는 `DATABASE_URL=sqlite:///demo.sqlite`, 복원한 앱은 아래 복원 경로를 사용합니다. 코어·ML 패키지, 화면 파일, SQLite 스키마, 모델 파일 존재, OCR 언어팩을 확인합니다. DB를 만들거나 갱신하지 않고 WAL·저널이 남아 있으면 보류합니다. `passed`와 함께 경고를 확인하세요. 실제 앱 실행·모델 추론을 대신하는 검사는 아닙니다. [상세 사용법](README.md#설치-사전-진단)
+
 ## 기존 계약 데이터 이어서 사용
 
 앱을 중지하고 README의 **SQLite 백업과 복원** 명령으로 만든 백업을 별도 보관 경로로 옮깁니다. PostgreSQL은 대상 서버의 백업 절차를 사용합니다. 서비스 API 키는 새 컴퓨터의 실행 환경에 따로 설정합니다.
@@ -70,9 +74,11 @@ $env:ENABLE_DEMO = '0'
 - OCR 확인 후 이전 버전을 대체할 때 확인 번호와 동일 요청 재시도를 보존하며, 새 대조와 기존 확인 유지를 감사 이력에서 구분합니다. 수정·재검토·추가 보정에는 다시 확인이 필요합니다.
 - 백업 ZIP의 암호화·압축 형식과 파일·폴더 충돌을 복사 전에 검사합니다.
 
+- 읽기 전용 설치 진단 `doctor.py`: 패키지·화면·DB·모델 파일·OCR 언어팩의 상태와 미실행 항목을 계약 내용·키 없이 기록합니다.
+
 ## 모델과 평가
 
-최신 전체 검사는 실제 OCR을 포함해 SQLite 98건 중 97건 통과·PostgreSQL 전용 1건 건너뜀, 격리된 PostgreSQL 17.12에서 98건 모두 통과입니다. TypeScript·Vite 7.3.8 빌드와 실제 Qwen·E5·Tesseract를 함께 사용한 Chrome 검사를 통과했습니다. 승인·일정·증빙·버전·권한과 OCR 보정 재검토 전 완료 제한을 포함합니다. [검증 기록](evaluation/VERIFICATION.md)
+최신 전체 검사는 실제 OCR을 포함해 SQLite 109건 중 108건 통과·PostgreSQL 전용 1건 건너뜀, 격리된 PostgreSQL 17.12에서 109건 모두 통과입니다. TypeScript·Vite 7.3.8 빌드와 실제 Qwen·E5·Tesseract를 함께 사용한 Chrome 검사를 통과했습니다. 승인·일정·증빙·버전·권한과 OCR 보정 재검토 전 완료 제한을 포함합니다. [검증 기록](evaluation/VERIFICATION.md)
 
 최신 앱 코드의 ZIP을 새 폴더에 풀어 설치·화면 재빌드·데모 실행을 확인했습니다. 합성 계약 13건의 원문 15개·증빙 1개 해시, 계약 상세·일정·대기함이 중지 백업·새 경로 복원 전후 같았습니다. Git 없는 ZIP 코드의 실제 모델 반복과 분석 재개도 통과했습니다. 같은 Windows 컴퓨터의 별도 폴더 검사이며 물리적으로 다른 PC에서 수행한 검사는 아닙니다. [ZIP 설치·복원](evaluation/fresh-source-zip-20261124.json)
 

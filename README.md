@@ -191,9 +191,21 @@ Chrome OCR 검사용 합성 PDF는 `python -m tests.browser_ocr_fixture --font '
 & $ContractPython ml.py evaluate --dataset ko-2026-11-v4 --split validation --device cuda --skip-rag --model runs/models/qwen --adapter runs/retrained-qwen-v4 --output runs/v4-development.json
 ```
 
-반복 안정성 검사에 `--retain-contracts 20`을 더하면 처리한 합성 계약을 20건씩 유지하며 오래된 계약을 차례로 삭제합니다. 계약 ID를 새로 발급하면서 여러 검색 컬렉션을 함께 열고 닫는 경우를 확인합니다. 끝에는 남은 계약·컬렉션·분석 체크포인트 0건과 완료 회수만큼의 삭제를 검사합니다. 완료한 주기가 없으면 성공으로 기록하지 않습니다.
+반복 안정성 검사에 `--retain-contracts 20`을 더하면 처리한 합성 계약을 20건씩 유지하며 오래된 계약을 차례로 삭제합니다. 계약 ID를 새로 발급하면서 여러 검색 컬렉션을 함께 열고 닫는 경우를 확인합니다. `--replace-previous`를 더하면 OCR 보정 확인 뒤 이전 버전 대체, 확인 이력 유지, 같은 승인 재전송도 각 주기에 확인합니다. 끝에는 남은 계약·컬렉션·분석 체크포인트 0건과 완료 회수만큼의 삭제를 검사합니다. 완료한 주기가 없으면 성공으로 기록하지 않습니다.
 
 ML 가상환경의 `python -m tests.queue_model_rehearsal --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5`는 실제 모델을 사용해 활성 분석 8건, 초과 요청 보류, 중복 요청, 용량 해제 후 재접수를 검사합니다. ASGI API 검사이며 네트워크 처리량 시험은 아닙니다. OCR 환경을 설정한 같은 환경에서 `python -m tests.ocr_resource_rehearsal`을 실행하면 최대 100쪽의 흰색 PDF와 페이지 수·크기 거부 경계를 확인하고 메모리 표본을 남깁니다.
+
+## 설치 사전 진단
+
+앱을 정상 종료하고 현재 앱의 `DATABASE_URL`과 로컬 모델·OCR 환경 변수를 지정한 뒤 실행합니다. 데모 DB를 검사할 때는 `$env:DATABASE_URL = 'sqlite:///demo.sqlite'`을 사용합니다.
+
+```powershell
+& $ContractPython doctor.py --check-ocr --output runs/installation-check.json
+```
+
+Python·코어 잠금 패키지·배포 HTML과 JS/CSS·SQLite 스키마를 확인합니다. 로컬 모델을 설정했다면 ML 패키지와 설정된 모델·어댑터·E5의 설정·토크나이저·가중치 및 분할 파일 존재를 확인합니다. `--check-ocr`은 로컬 Tesseract의 언어팩 목록만 읽습니다. 모델 추론·OCR 인식·외부 API 호출·PostgreSQL 접속은 수행하지 않으며 파일 존재 확인은 모델 가중치의 무결성 검증과 구분합니다.
+
+DB가 없으면 만들지 않고 경고합니다. WAL·저널이 있거나 검사 중 파일이 변경되면 DB 검사를 보류합니다. 보고서는 계약 내용·계정·DB 주소·API 키·도구 오류 원문을 포함하지 않습니다. 오류가 없으면 종료 코드 0, 진단 오류가 있으면 1입니다. 경고와 미실행 항목은 `checks`와 `warnings`에서 확인하며 `passed=true`를 실제 앱·모델 검증 통과로 해석하지 않습니다. `--output`은 새 UTF-8 파일만 만들고 기존 보고서를 덮어쓰지 않습니다.
 
 ## 운영 계정 및 PostgreSQL
 

@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -1136,6 +1136,70 @@ class WorkflowTests(unittest.TestCase):
             approved.raise_for_status()
             self.assertEqual(approved.json()["history"][-1]["ocr_review_details"][0]["latest_correction_id"], 1)
             self.assertNotIn("ocr_review_carried_versions", approved.json()["history"][-1])
+
+    def test_ocr_correction_winning_a_replacement_race_requires_new_confirmation(self):
+        self.race_ocr_correction_and_replacement(approval_first=False)
+
+    def test_replacement_winning_an_ocr_race_still_requeues_the_new_correction(self):
+        self.race_ocr_correction_and_replacement(approval_first=True)
+
+    def race_ocr_correction_and_replacement(self, approval_first):
+        import api
+        old = self.make_approved(self.version, self.base)
+        version, raw, item, _ = self.approved_synthetic_ocr_item(previous_id=old["id"])
+        corrections = f"/versions/{version}/ocr/1/corrections"
+        self.post(corrections, {"text": raw.replace("01-12", "01-21"), "reason": "첫 합성 보정"}).raise_for_status()
+        review = f"/obligations/{item['id']}/review"
+        item = self.post(review, {"state": "approved", "revision": item["revision"], "note": "첫 보정 대조",
+            "confirm_ocr_numbers": True, "ocr_review_versions": {"1": 1}}).json()
+        replacement = {"state": "approved", "revision": item["revision"], "note": "동시 요청의 이전 버전 대체",
+                       "replace_previous": True, "confirm_ocr_numbers": True}
+        correction = {"text": raw.replace("01-12", "02-02"), "previous_id": 1, "reason": "동시 요청의 추가 보정"}
+        entered, release, first_transaction, second_transaction = Event(), Event(), Event(), Event()
+        original_transaction = api.transaction
+        hook_name = "change" if approval_first else "now"
+        original_hook = getattr(api, hook_name)
+
+        @contextmanager
+        def observe_transaction(engine):
+            if first_transaction.is_set():
+                second_transaction.set()
+            first_transaction.set()
+            with original_transaction(engine) as connection:
+                yield connection
+
+        def pause_after_contract_lock(*args, **kwargs):
+            if not approval_first or args[1] == "approved":
+                entered.set()
+                if not release.wait(10):
+                    raise RuntimeError("합성 동시 요청의 해제 신호가 없습니다.")
+            return original_hook(*args, **kwargs)
+
+        operations = ((review, replacement), (corrections, correction))
+        first, second = operations if approval_first else reversed(operations)
+        with patch("api.transaction", side_effect=observe_transaction), patch(
+                "api." + hook_name, side_effect=pause_after_contract_lock), ThreadPoolExecutor(max_workers=2) as pool:
+            first_result = pool.submit(self.post, *first)
+            try:
+                self.assertTrue(entered.wait(10), "첫 요청이 계약 잠금을 얻지 못했습니다.")
+                second_result = pool.submit(self.post, *second)
+                self.assertTrue(second_transaction.wait(10), "두 번째 요청이 트랜잭션에 도달하지 못했습니다.")
+            finally:
+                release.set()
+            responses = [first_result.result(timeout=15), second_result.result(timeout=15)]
+        expected = [200, 200] if approval_first else [200, 409]
+        self.assertEqual([response.status_code for response in responses], expected,
+                         [response.text for response in responses])
+        details = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"]
+        current = next(row for entry in details for row in entry["obligations"] if row["id"] == item["id"])
+        former = next(row for entry in details for row in entry["obligations"] if row["id"] == old["id"])
+        self.assertEqual(former["state"], "superseded" if approval_first else "approved")
+        self.assertEqual(current["ocr_updates"][0]["latest_correction_id"], 2)
+        self.assertEqual(current["data"], item["data"])
+        self.assertEqual(current["schedule"], item["schedule"])
+        self.assertEqual(self.post(review, {**replacement, "revision": current["revision"]}).status_code, 409)
+        self.post(review, {**replacement, "revision": current["revision"], "ocr_review_versions": {"1": 2}}).raise_for_status()
+        self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
 
     def test_pending_ocr_review_blocks_new_completion_but_preserves_recorded_retries(self):
         with transaction(self.engine) as connection:

@@ -84,6 +84,8 @@ function App() {
   const version=contract?.versions.find(v=>v.id===selected);
   const clauseCandidates=item?.clause_candidates??[];
   const ocrUpdates=item?.ocr_updates??[];
+  const needsOcrNumbers=!!item&&(item.state!=='approved'||replacePrevious||!!ocrUpdates.length)
+    &&item.data.rule.kind!=='unknown'&&item.data.refs.some(ref=>ref.source==='ocr'||ref.source==='ocr_corrected');
   const focusedBlock=version?.blocks.find(block=>block.id===highlight);
   const staleAnswer=answer?.refs?.some(ref=>{
     const block=version?.blocks.find(entry=>entry.id===ref.id);
@@ -418,8 +420,7 @@ function App() {
                 onChange={e=>setVerifiedQualifiers(e.target.checked)}/>인용 원문에서 조건·예외의 적용 여부를 확인했습니다.</label>
               {!!clauseCandidates.length&&<small>근거에 추가하지 않은 후보가 있으면 검토 메모에 적용 여부를 남기세요.</small>}
             </div>}
-            {(item.state!=='approved'||replacePrevious||!!ocrUpdates.length)&&item.data.rule.kind!=='unknown'
-                &&item.data.refs.some(ref=>ref.source==='ocr'||ref.source==='ocr_corrected')&&
+            {needsOcrNumbers&&
               <label className="check"><input type="checkbox" checked={verifiedOcrNumbers}
                 onChange={e=>setVerifiedOcrNumbers(e.target.checked)}/>원본 PDF에서 OCR 인식 날짜와 숫자를 확인했습니다.</label>}
             {prior?.state==='approved'&&item.progress!=='done'&&<label className="check"><input type="checkbox" checked={replacePrevious}
@@ -427,7 +428,7 @@ function App() {
             <div className="buttons">{['review','approved','rejected','retired'].filter(s=>{
               if(s==='retired') return !!item.schedule.dates;
               return item.progress!=='done'&&(s!==item.state||s==='approved'&&(replacePrevious||!!ocrUpdates.length));
-            }).map(s=><button key={s} disabled={!note.trim()||s==='approved'&&(unsaved||!!item.qualifier_reasons?.length&&!verifiedQualifiers||!!ocrUpdates.length&&!verifiedOcrUpdates)} onClick={()=>act(async()=>{
+            }).map(s=><button key={s} disabled={!note.trim()||s==='approved'&&(unsaved||!!item.qualifier_reasons?.length&&!verifiedQualifiers||!!ocrUpdates.length&&!verifiedOcrUpdates||needsOcrNumbers&&!verifiedOcrNumbers)} onClick={()=>act(async()=>{
               await api('/obligations/'+item.id+'/review',write('POST',{revision:item.revision,state:s,note,
                 replace_previous:s==='approved'&&replacePrevious,confirm_ocr_numbers:s==='approved'&&verifiedOcrNumbers,
                 confirm_clause_qualifiers:s==='approved'&&verifiedQualifiers,
