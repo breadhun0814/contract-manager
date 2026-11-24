@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from datetime import datetime
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Barrier, Event
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -1027,6 +1027,66 @@ class WorkflowTests(unittest.TestCase):
                 state="parsed_ocr", blocks=[{"id": 1, "text": raw, "page": 1, "box": [0, 0, 100, 20],
                     "source": "ocr", "engine": "synthetic-test", "language": "kor"}]))
         return version, raw
+
+    def blank_ocr_version(self, width):
+        pdf = PdfWriter()
+        pdf.add_blank_page(width=width, height=150)
+        stream = io.BytesIO()
+        pdf.write(stream)
+        return self.upload_version(f"fictional-ocr-{width}.pdf", stream.getvalue())
+
+    def test_ocr_capacity_rejects_excess_and_duplicate_requests_then_releases(self):
+        identifiers = [self.blank_ocr_version(width) for width in (150, 151, 152)]
+        entered, release = Barrier(3), Event()
+        calls = []
+        block = {"id": 1, "text": "가상 인식 결과", "page": 1, "box": [0, 0, 10, 10],
+                 "source": "ocr", "engine": "synthetic-capacity", "language": "kor"}
+
+        def recognize(*args, **kwargs):
+            calls.append(True)
+            if len(calls) <= 2:
+                entered.wait(timeout=10)
+                if not release.wait(10):
+                    raise RuntimeError("합성 OCR 작업 해제 실패")
+            return [block], [], []
+
+        def run(identifier, headers=None):
+            return self.post(f"/versions/{identifier}/ocr", {}, headers)
+
+        with patch("ocr.executable", return_value="synthetic-tool"), patch("ocr.recognize", side_effect=recognize):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                running = [pool.submit(run, identifier) for identifier in identifiers[:2]]
+                try:
+                    entered.wait(timeout=10)
+                    self.assertEqual(run(identifiers[0]).status_code, 409)
+                    self.assertEqual(run(identifiers[2]).status_code, 503)
+                    self.assertEqual(run(identifiers[2], self.other).status_code, 404)
+                    with self.engine.connect() as connection:
+                        pending = connection.execute(select(versions.c.state, versions.c.blocks).where(
+                            versions.c.id.in_(identifiers))).all()
+                    self.assertEqual(pending, [("ocr_required", [])] * 3)
+                finally:
+                    release.set()
+                for future in running:
+                    response = future.result(timeout=15)
+                    self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(run(identifiers[2]).status_code, 200)
+            # Already processed documents do not acquire another OCR slot.
+            self.assertEqual(run(identifiers[0]).status_code, 200)
+        self.assertEqual(len(calls), 3)
+
+    def test_ocr_failure_releases_the_document_slot_for_retry(self):
+        identifier = self.blank_ocr_version(155)
+        path = f"/versions/{identifier}/ocr"
+        block = {"id": 1, "text": "재시도한 가상 문단", "page": 1, "box": None,
+                 "source": "ocr", "engine": "synthetic-retry", "language": "kor"}
+        with patch("ocr.executable", return_value="synthetic-tool"), patch(
+                "ocr.recognize", side_effect=[OSError("synthetic-private-error"), ([block], [], [])]):
+            failed = self.post(path, {})
+            self.assertEqual(failed.status_code, 502)
+            self.assertNotIn("synthetic-private-error", failed.text)
+            retry = self.post(path, {})
+            self.assertEqual(retry.status_code, 200, retry.text)
 
     def test_keyword_ask_searches_latest_ocr_correction_with_provenance(self):
         version, raw = self.synthetic_ocr_search_version()

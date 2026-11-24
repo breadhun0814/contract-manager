@@ -3,8 +3,10 @@ import io
 import json
 import re
 import zipfile
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
@@ -361,6 +363,22 @@ def create_app(engine=None):
     engine = engine or configure()
     app = FastAPI(title="계약 의무 관리")
     app.add_middleware(RequestLimit)
+    ocr_active = set()
+    ocr_gate = Lock()
+
+    @contextmanager
+    def ocr_slot(identifier):
+        with ocr_gate:
+            if identifier in ocr_active:
+                raise HTTPException(409, "이 문서의 OCR이 실행 중입니다. 완료 후 새로고침하세요.")
+            if len(ocr_active) >= 2:
+                raise HTTPException(503, "OCR 요청이 많습니다. 다른 문서의 인식이 끝난 뒤 다시 시도하세요.")
+            ocr_active.add(identifier)
+        try:
+            yield
+        finally:
+            with ocr_gate:
+                ocr_active.remove(identifier)
 
     @app.exception_handler(ValueError)
     @app.exception_handler(zipfile.BadZipFile)
@@ -638,24 +656,25 @@ def create_app(engine=None):
         tool = executable()
         if not tool:
             raise HTTPException(503, "서버에 Tesseract와 한국어 언어팩을 설정하세요.")
-        try:
-            blocks, unresolved, blank_pages = recognize(version["raw"], version["blocks"], tool,
-                                                        start_page=data.start_page if data else 1)
-        except (OSError, SubprocessError) as error:
-            raise HTTPException(502, "OCR 실행에 실패했습니다. 실행 경로, 언어팩 및 처리 시간 한도를 확인하세요.") from error
-        if not blocks and not unresolved:
-            raise ValueError("PDF가 흰색 빈 페이지로만 구성되어 있습니다. 읽을 내용이 있는 원본을 확인하세요.")
-        with transaction(engine) as connection:
-            user, current = version_for(connection, request, identifier, True)
-            require_role(user, "reviewer")
-            if current["state"] == "parsed_ocr":
-                return {"state": "parsed_ocr", "unresolved_pages": []}
-            if current["blocks"] != version["blocks"]:
-                raise HTTPException(409, "다른 OCR 결과가 저장됐습니다. 다시 확인하세요.")
-            state = "ocr_required" if unresolved else "parsed_ocr"
-            connection.execute(versions.update().where(versions.c.id == identifier)
-                               .values(blocks=blocks, state=state))
-        return {"state": state, "unresolved_pages": unresolved, "blank_pages": blank_pages}
+        with ocr_slot(identifier):
+            try:
+                blocks, unresolved, blank_pages = recognize(version["raw"], version["blocks"], tool,
+                                                            start_page=data.start_page if data else 1)
+            except (OSError, SubprocessError) as error:
+                raise HTTPException(502, "OCR 실행에 실패했습니다. 실행 경로, 언어팩 및 처리 시간 한도를 확인하세요.") from error
+            if not blocks and not unresolved:
+                raise ValueError("PDF가 흰색 빈 페이지로만 구성되어 있습니다. 읽을 내용이 있는 원본을 확인하세요.")
+            with transaction(engine) as connection:
+                user, current = version_for(connection, request, identifier, True)
+                require_role(user, "reviewer")
+                if current["state"] == "parsed_ocr":
+                    return {"state": "parsed_ocr", "unresolved_pages": []}
+                if current["blocks"] != version["blocks"]:
+                    raise HTTPException(409, "다른 OCR 결과가 저장됐습니다. 다시 확인하세요.")
+                state = "ocr_required" if unresolved else "parsed_ocr"
+                connection.execute(versions.update().where(versions.c.id == identifier)
+                                   .values(blocks=blocks, state=state))
+            return {"state": state, "unresolved_pages": unresolved, "blank_pages": blank_pages}
 
     @app.get("/api/versions/{identifier}/regions/{block_id}")
     def pdf_region(identifier: int, block_id: int, request: Request):
