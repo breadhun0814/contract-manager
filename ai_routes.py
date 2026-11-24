@@ -112,6 +112,15 @@ def provider(consent):
                       embedding_path=embedding,
                       max_new_tokens=384)
 
+def extraction_mode():
+    value = os.getenv("AI_EXTRACTION_MODE", "").strip()
+    if not value:
+        return "spans" if os.getenv("AI_LOCAL_MODEL") else "json"
+    if value not in ("spans", "json"):
+        raise HTTPException(503, "AI_EXTRACTION_MODE는 spans 또는 json을 사용하세요.")
+    return value
+
+
 def selected(version, limit=60, max_chars=12000):
     blocks = version["blocks"]
     if len(blocks) > limit or sum(len(block["text"]) for block in blocks) > max_chars:
@@ -311,11 +320,11 @@ def register_ai(app, engine, version_for, checked, change):
                 existing = connection.execute(select(jobs).where(jobs.c.version_id == identifier)).mappings().first()
                 if existing and existing["state"] in ("waiting", "finished"):
                     return {"state": existing["state"]}
+                use_spans = extraction_mode() == "spans"
                 model = provider(data.consent)
                 blocks = selected(version)
                 if version["state"] not in PARSED:
                     raise HTTPException(422, "OCR이 필요한 페이지를 먼저 처리하세요.")
-                use_spans = os.getenv("AI_EXTRACTION_MODE") == "spans"
                 prompt_version = SPAN_ANALYSIS_VERSION if use_spans else ANALYSIS_PROMPT_VERSION
                 model_key = hashlib.sha256(str((model.name, getattr(model, "path", None), getattr(model, "adapter", None),
                                                getattr(model, "embedding_key", None))).encode()).hexdigest()
@@ -395,6 +404,7 @@ def register_ai(app, engine, version_for, checked, change):
                     return {"state": state, "active": identifier in scheduled}
                 if len(scheduled) >= 8:
                     raise HTTPException(503, "분석 요청이 많습니다. 기존 분석이 끝난 뒤 다시 시도하세요.")
+                extraction_mode()
                 model = provider(data.consent)
                 selected(version)
                 if version["state"] not in PARSED:

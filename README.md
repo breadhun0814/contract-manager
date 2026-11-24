@@ -111,6 +111,8 @@ $env:AI_ALLOW_OPENAI = '0'
 
 Windows에서 RTX 4060과 CUDA 12.8 환경의 실행을 재현하려면 기본 ML 의존성을 설치한 뒤 다음 명령을 사용합니다. [PyTorch GPU 설치 안내](https://pytorch.org/get-started/locally/)
 
+`AI_EXTRACTION_MODE`를 생략하면 로컬 모델은 원문 구절 추출(`spans`), 외부 제공자는 일반 JSON 추출을 사용합니다. 필요하면 `spans` 또는 `json`으로 명시할 수 있습니다. 다른 값은 분석을 시작하기 전에 설정 오류로 거부합니다.
+
 ```powershell
 & $ContractPython -m pip install --upgrade --no-deps --index-url https://download.pytorch.org/whl/cu128 'torch==2.9.1+cu128'
 $env:AI_LOCAL_DEVICE = 'cuda'
@@ -134,6 +136,7 @@ RAG는 현재 계약과 버전의 검색 결과에서 원문에 있는 구절을
 & $ContractPython -m unittest discover -s tests -v
 & $ContractPython -m tests.restore_rehearsal
 & $ContractPython -m tests.review_queue_scale
+& $ContractPython clause_evaluate.py --data evaluation/fixtures/implicit-clauses-20261124.json --output runs/implicit-clause-evaluation.json
 npm.cmd ci
 npm.cmd run build
 npx.cmd playwright install chromium
@@ -150,6 +153,10 @@ npx.cmd playwright install chromium
 ```
 
 브라우저 테스트는 임시 DB와 루프백 포트를 사용합니다. 기존 Chrome 실행 파일은 `TEST_BROWSER_PATH`로 지정할 수 있습니다. PostgreSQL 전용 테스트는 격리된 테스트 데이터베이스를 `CONTRACT_TEST_POSTGRES_URL`에 지정합니다. 이 계정에는 테스트용 임시 스키마 생성·삭제 권한이 필요합니다. OCR 통합 검사에는 `OCR_TEST_REAL=1`, `OCR_TEST_FONT`의 한국어 글꼴 경로와 위 OCR 설정을 사용합니다.
+
+PostgreSQL 실행 파일을 설치했다면 `python -m tests.postgres_rehearsal --bin-dir 'C:\Program Files\PostgreSQL\17\bin'`으로 새 임시 클러스터를 만들어 전체 검사를 재현할 수 있습니다. 임의 비밀번호의 SCRAM 인증과 루프백 포트를 사용하고, 검사 후 서버와 임시 데이터를 정리합니다. Windows 서비스로 등록하지 않습니다. 진단 로그는 기본 `runs/postgres-check`에 남습니다. OCR 환경 변수를 설정하면 같은 실행에 실제 OCR 검사도 포함됩니다.
+
+`python -m tests.model_smoke --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5 --output runs/model-api.json`은 실제 분석·검색·승인 종료를 확인합니다. 결과에는 실제 적용된 추출 모드와 `passed`를 기록하고, 확인 항목이 실패하면 명령도 실패 상태로 종료합니다.
 
 셸에 `AI_LOCAL_MODEL`, `AI_LOCAL_EMBED_MODEL`, `AI_LOCAL_ADAPTER`를 설정한 뒤 `python -m tests.restore_rehearsal --real-model`을 실행하면, 가상 계약의 백업 복원과 분석 재개를 로컬 모델로 시험할 수 있습니다.
 

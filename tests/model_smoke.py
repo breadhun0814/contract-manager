@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -9,6 +10,7 @@ import torch
 from fastapi.testclient import TestClient
 
 from api import create_app
+from ai_routes import extraction_mode
 from manage import create_user
 from ml import save
 from store import configure, metadata, transaction
@@ -38,7 +40,9 @@ def main():
         metadata.create_all(engine)
         with transaction(engine) as connection:
             create_user(connection,"fiction","fiction-test-secret","reviewer")
-        with TestClient(create_app(engine)) as client:
+        with ExitStack() as resources:
+            resources.callback(engine.dispose)
+            client = resources.enter_context(TestClient(create_app(engine)))
             login = client.post("/api/login",json={"name":"fiction","password":"fiction-test-secret"})
             headers = {"Authorization":"Bearer "+login.json()["token"]}
             upload = client.post("/api/contracts",headers=headers,
@@ -65,15 +69,21 @@ def main():
                 dates = [entry["date"] for entry in client.get("/api/agenda",headers=headers).json()]
                 review = {"finish_status":finished.status_code, "body":finished.json(), "approved_dates":dates}
             report = {"model":options.model,"adapter":options.adapter,"synthetic":True,
-                "embedding":options.embed_model,"device":options.device,"spans":options.spans,
+                "embedding":options.embed_model,"device":options.device,"spans":extraction_mode()=="spans",
+                "extraction_mode":extraction_mode(),
                 "query":{"status":question.status_code,"body":question.json()},
                 "analysis":{"status":analysis.status_code,"body":analysis.json(),"job":detail["job"],
                             "candidates":len(detail["obligations"]),
                             "candidate_fields":[item["data"] for item in detail["obligations"]], "review":review},
                 "index_created":Path(root+"/qdrant/meta.json").is_file()}
+            report["passed"] = bool(question.status_code == 200 and question.json().get("verified_answer")
+                and question.json().get("answer") == "2035-01-09까지" and analysis.status_code == 200
+                and review and review["finish_status"] == 200 and review["body"].get("state") == "finished"
+                and "2035-01-09" in review["approved_dates"] and report["index_created"])
             save(options.output,report)
             print(json.dumps(report,ensure_ascii=False))
-        engine.dispose()
+        if not report["passed"]:
+            raise RuntimeError("실제 모델 API 검사가 실패했습니다. 저장한 검사 결과를 확인하세요.")
 
 if __name__ == "__main__":
     main()

@@ -322,6 +322,42 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(item["obligations"], [])
         self.assertEqual(item["job"]["details"]["issues"][0]["stage"], "evidence")
 
+    def test_local_model_defaults_to_verbatim_span_extraction(self):
+        class SpanModel(SimulatedModel):
+            def generate(self, prompt):
+                self.prompt = prompt
+                return json.dumps({"obligations": [{"party": "구매자", "action": "대금을 지급한다.",
+                    "deadline_text": "2032-02-29까지", "refs": [{"id": 1, "quote": self.raw}]}]}, ensure_ascii=False)
+        model = SpanModel()
+        model.raw = self.raw
+        with patch.dict(os.environ, AI_LOCAL_MODEL="configured-local-model", AI_EXTRACTION_MODE=""), patch(
+                "ai_routes.provider", return_value=model):
+            result = self.post(f"/versions/{self.version}/analyze", {})
+        self.assertEqual(result.status_code, 200, result.text)
+        item = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]
+        self.assertIn("spans", item["job"]["details"]["prompt"])
+        self.assertIn("원문에 있는 글자 그대로 복사", model.prompt)
+        self.assertEqual(item["obligations"][0]["data"]["rule"]["date"], "2032-02-29")
+
+    def test_explicit_json_extraction_remains_available_for_local_models(self):
+        with patch.dict(os.environ, AI_LOCAL_MODEL="configured-local-model", AI_EXTRACTION_MODE="json"), patch(
+                "ai_routes.provider", return_value=SimulatedModel()):
+            result = self.post(f"/versions/{self.version}/analyze", {})
+        self.assertEqual(result.status_code, 200, result.text)
+        item = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]
+        self.assertNotIn("spans", item["job"]["details"]["prompt"])
+
+    def test_invalid_extraction_mode_is_rejected_before_model_or_job_creation(self):
+        with patch.dict(os.environ, AI_EXTRACTION_MODE="invalid-mode"), patch("ai_routes.provider") as factory:
+            for background in (False, True):
+                with self.subTest(background=background):
+                    result = self.post(f"/versions/{self.version}/analyze", {"background": background})
+                    self.assertEqual(result.status_code, 503, result.text)
+                    self.assertIn("AI_EXTRACTION_MODE", result.json()["detail"])
+                    factory.assert_not_called()
+        item = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]
+        self.assertIsNone(item["job"])
+
     def test_no_model_and_no_external_consent(self):
         path = f"/versions/{self.version}/analyze"
         self.assertEqual(self.post(path,{}).status_code,503)
