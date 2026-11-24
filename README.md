@@ -224,6 +224,8 @@ DB가 없으면 만들지 않고 경고합니다. WAL·저널이 있거나 검�
 앱을 중지한 뒤 Windows PowerShell에서 앱에 사용했던 SQLite DB, LangGraph 체크포인트, Qdrant 경로를 설정합니다. 아래 예시는 `start-demo.ps1`의 데모 경로입니다.
 
 ```powershell
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
 $ContractPython = '.\.venv\Scripts\python.exe'
 $env:DATABASE_URL = 'sqlite:///demo.sqlite'
 $env:AI_CHECKPOINT_PATH = 'runs/demo-analysis.sqlite'

@@ -32,6 +32,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-demo.ps1
 다른 Windows 컴퓨터에서 프로젝트를 복제하고 `setup-demo.ps1 -SetupOnly`를 실행한 뒤, 기존 앱이 사용하던 백업을 새 폴더에 복원합니다.
 
 ```powershell
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
 $ContractPython = '.\.venv\Scripts\python.exe'
 & $ContractPython manage.py restore-sqlite '..\demo.contract-backup.zip' '.\restored-demo'
 $ContractRestored = (Resolve-Path '.\restored-demo').Path
@@ -88,9 +90,9 @@ $env:ENABLE_DEMO = '0'
 
 이전 고정 코드에서는 실제 분석 중 시험 서버를 강제 종료한 뒤 Chrome의 **분석 이어서 실행**으로 후보 중복 없이 승인·검토 종료·날짜 질의를 확인했습니다. 초기 단계와 인덱스 저장 이후를 각각 검사했습니다. 활성 분석 8건의 초과 요청 보류와 중복 요청, 완료 후 재접수로 총 9건도 처리했습니다. OS 전원 차단·운영 서비스 장애 시험은 아닙니다.
 
-고정 코드 `b1b3946`의 실제 Qwen·E5 합성 반복은 95분 동안 722회를 통과했습니다. 별도로 처리한 계약 20건을 유지하는 40회 반복에서는 서로 다른 ID 40개와 삭제 후 계약·컬렉션·체크포인트 0건을 확인했습니다. 반복 생명주기·자원 검사이며 기업 계약 정확도나 처리량 지표는 아닙니다. [고정 코드 반복](evaluation/runtime-soak-cpu-20261124.json) · [20건 유지 반복](evaluation/runtime-soak-retained20-cpu-20261124.json)
+최신 ZIP과 주요 런타임·검사 도구 해시가 같은 고정 코드의 실제 Qwen·E5 반복은 396회·3603.486초를 통과했습니다. 계약 50건을 유지하며 이전 버전 대체와 추가 OCR 보정 후 재승인 재시도를 매 주기에 확인했습니다. 끝에는 계약·검색 컬렉션·분석 체크포인트가 각각 0건이고 임시 경로도 제거됐습니다. 같은 합성 원문의 생명주기·자원 검사이며 기업 계약 정확도·처리량 지표는 아닙니다. [최신 반복](evaluation/runtime-soak-latest-zip-cpu-20261124.json)
 
-이전 코드 `10af055`와 같은 런타임의 추가 반복은 239회·1200.681초를 통과했고, 처리한 계약 10건을 유지한 뒤 계약·컬렉션·체크포인트 0건을 확인했습니다. [이전 런타임 반복](evaluation/runtime-soak-pre-carry-cpu-20261124.json)
+이전 고정 코드의 95분 722회 반복과 OCR 한도 전후의 추가 반복은 각 코드 해시·검사 범위를 구분해 [검증 기록](evaluation/VERIFICATION.md)에 보존했습니다.
 
 기한 질의는 당사자·업무·대상과 조건 분기를 대조합니다. 고정 합성 RAG 회귀 60건에서 오답 인용은 3→1건으로 줄었지만 정답 인용도 28→24건, 전체 정답은 55→53건으로 바뀌었습니다. 답할 수 있는 질문을 보류하는 경우가 늘어 전체 정확도가 개선됐다고 볼 수 없습니다. 기존 최종 자료로 규칙을 다시 조정하지 않았습니다. [질의 비교](evaluation/rag-cpu-comparison-20261124.json)
 
