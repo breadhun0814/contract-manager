@@ -30,5 +30,11 @@
   "real_model_cycles": 3,
   "real_model_source_hashes_match_archive": true,
   "real_model_backup_restore_and_resume": true,
-  "model_stores_removed": true
+  "model_stores_removed": true,
+  "fresh_venv_sqlite_suite": {
+    "tests": 93,
+    "passed": 92,
+    "skipped": 1
+  },
+  "lf_frontend_chrome_real_models_and_ocr": true
 }

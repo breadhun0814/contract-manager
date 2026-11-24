@@ -8,4 +8,5 @@
 - 모델을 바꾸거나 출력 정책을 조정할 때 이미 열어 본 최종 시험 세트를 개발 자료로 사용하지 않는다.
 - 변경 후 `npm run build`, `python -m unittest discover -s tests -v`를 실행한다. UI 변경은 `python tests/run_browser.py`도 실행한다.
 - 관찰한 결과와 미실행 항목을 각각 기록한다. 개발용 고정 계정은 별도 로컬 데모 DB에서만 사용한다.
+- GitHub 푸시와 원격 업로드는 사용자가 명시적으로 요청할 때만 진행한다.
 
