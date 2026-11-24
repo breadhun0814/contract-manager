@@ -1,11 +1,9 @@
 """Repeat a known synthetic lifecycle with real local models and record resource use."""
 import argparse
 import gc
-import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
 from time import perf_counter
 from tempfile import TemporaryDirectory
 
@@ -16,6 +14,7 @@ from sqlalchemy import select
 from manage import purge
 from store import configure, transaction, versions
 from tests.restore_rehearsal import open_workspace
+from tests.runtime_metadata import source_metadata
 
 
 def resources():
@@ -48,8 +47,7 @@ def main():
               "requested_cycles": args.cycles, "max_seconds": args.max_seconds, "threads": 4,
               "torch": torch.__version__, "device": "cpu", "model": str(args.model), "adapter": str(args.adapter),
               "embedding": str(args.embed_model), "query_abstentions": 0, "completed_cycles": 0,
-              "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-              "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+              **source_metadata(__file__),
               "resources_before_models": resources(), "records": records, "passed": False}
     scratch = Path("runs/soak-workspaces").resolve()
     scratch.mkdir(parents=True, exist_ok=True)
