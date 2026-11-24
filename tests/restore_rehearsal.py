@@ -47,10 +47,19 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--real-model", action="store_true",
                         help="Use the local Qwen and E5 paths in the launch environment.")
+    parser.add_argument("--threads", type=int, default=4,
+                        help="CPU inference threads for --real-model (1-32, default 4).")
     config = parser.parse_args()
     model_path = os.getenv("AI_LOCAL_MODEL", "") if config.real_model else ""
     if config.real_model and not model_path:
         parser.error("--real-model requires AI_LOCAL_MODEL and the local model configuration.")
+    if not 1 <= config.threads <= 32:
+        parser.error("--threads must be between 1 and 32.")
+    if config.real_model:
+        import torch
+        torch.set_num_threads(config.threads)
+        os.environ.setdefault("AI_EXTRACTION_MODE", "spans")
+        print(f"Real-model rehearsal: mode={os.environ['AI_EXTRACTION_MODE']}, threads={config.threads}.", flush=True)
     with TemporaryDirectory() as serial:
         source = Path(serial) / "before"
         source.mkdir()
@@ -86,6 +95,9 @@ def main():
                 evidence.raise_for_status()
                 previous_file = evidence.json()["history"][-1]["attachment"]["id"]
                 analysis = client.post(doc + "/analyze", json={})
+                if analysis.is_error:
+                    status = client.get(doc + "/analysis-status").json()
+                    raise RuntimeError(f"Analysis failed: HTTP {analysis.status_code}, {analysis.text}; job={status}")
                 analysis.raise_for_status()
                 detail = client.get(f"/api/contracts/{contract}").json()["versions"][0]
                 assert detail["job"]["state"] == "waiting"

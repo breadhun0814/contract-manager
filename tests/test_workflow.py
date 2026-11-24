@@ -253,6 +253,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(self.post(ask, {"text": "해든센터의 점검표 제출 기한은?"}, self.other).status_code, 404)
             factory.assert_not_called()
             for question in ("은솔센터의 점검표 제출 기한은?",
+                             "해든센터의 출입증 제출 기한은?",
+                             "해든센터의 점검표 보관 기한은?",
                              "검수 불합격 시 해든센터의 점검표 제출 기한은?"):
                 with self.subTest(question=question), patch.object(model, "choose", wraps=model.choose) as choose:
                     result = self.post(ask, {"text": question})

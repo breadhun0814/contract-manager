@@ -68,3 +68,42 @@ class EvidenceScopeTests(unittest.TestCase):
     def test_non_temporal_source_inspection_remains_available(self):
         hit = {"id": 2, "text": "해든센터는 검수에 합격한 경우 점검표를 제출한다."}
         self.assertTrue(guarded_candidates("점검표 관련 원문", [hit]))
+
+
+class EvidenceDutyScopeTests(unittest.TestCase):
+    def test_same_actor_does_not_make_another_duty_relevant(self):
+        hit = {"id": 1, "text": "매수인은 2074-05-16까지 대금을 지급한다."}
+        for question in ("매수인의 장비 반환 기한은?", "매수인의 보증금 지급 기한은?"):
+            with self.subTest(question=question):
+                self.assertEqual(guarded_candidates(question, [hit]), [])
+
+    def test_same_object_with_a_different_action_defers(self):
+        hit = {"id": 1, "text": "매수인은 2074-05-16까지 점검표를 보관한다."}
+        self.assertEqual(guarded_candidates("매수인의 점검표 제출 기한은?", [hit]), [])
+
+    def test_shared_place_does_not_replace_the_requested_object(self):
+        hit = {"id": 1, "text": "매수인은 2074-05-16까지 중앙 창고 출입증을 반환한다."}
+        self.assertEqual(guarded_candidates("매수인의 중앙 창고 열쇠 반환 기한은?", [hit]), [])
+
+    def test_duty_inflections_and_question_modifiers_are_supported(self):
+        hit = {"id": 1, "text": "매수인은 2074-05-16까지 보증금을 지급한다."}
+        for question in ("매수인이 보증금을 지급해야 하는 정확한 기한은?", "보증금을 지급할 날짜는?",
+                         "매수인이 보증금을 지급하는 기한은?", "보증금을 지급하는지 기한을 알려줘"):
+            with self.subTest(question=question):
+                self.assertEqual([offer["quote"] for offer in guarded_candidates(question, [hit])], ["2074-05-16까지"])
+
+    def test_coordinated_duties_do_not_share_a_single_date_implicitly(self):
+        hit = {"id": 1, "text": "매수인은 보관함을 반환하고 2074-05-16까지 대금을 지급한다."}
+        self.assertEqual(guarded_candidates("매수인의 보관함 반환 기한은?", [hit]), [])
+
+    def test_actor_only_deadline_question_has_no_duty_scope(self):
+        hit = {"id": 1, "text": "매수인은 2074-05-16까지 대금을 지급한다."}
+        self.assertEqual(guarded_candidates("매수인의 기한은?", [hit]), [])
+
+    def test_action_only_question_keeps_an_unambiguous_match(self):
+        hit = {"id": 1, "text": "매수인은 2074-05-16까지 대금을 지급한다."}
+        self.assertEqual([offer["quote"] for offer in guarded_candidates("매수인의 지급 기한은?", [hit])], ["2074-05-16까지"])
+
+    def test_unqualified_actor_does_not_block_an_exact_object_and_action(self):
+        hit = {"id": 1, "text": "납품자는 2074-05-16까지 접수증을 교부한다."}
+        self.assertEqual([offer["quote"] for offer in guarded_candidates("접수증 교부 기한은?", [hit])], ["2074-05-16까지"])

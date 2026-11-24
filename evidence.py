@@ -45,6 +45,37 @@ _CONDITIONAL_BRANCH = re.compile(
     r"(?<![가-힣])시(?:에만|에는|에|만)?(?![가-힣])|"
     r"(?:하면|되면|한다면|된다면|않으면|없으면|있으면)(?![가-힣])"
 )
+_ACTION_ENDING = re.compile(r"(?:하여야하는|해야하는|하여야|해야|하는지|하는가|하도록|한다|하는|하며|하고|하되|할)$")
+_DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split())
+_QUESTION_NOISE = (GENERIC - _DUTY_ACTIONS) | set("정확한 정확히 구체적인 알려줘 알려주세요 알려줄 언제까지인지 언제까지인가요".split())
+
+
+def content_words(text):
+    return [PARTICLE.sub("", _ACTION_ENDING.sub("", token))
+            for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", text.casefold())]
+
+
+def duty_scope(question, actors):
+    words = [word for word in content_words(question) if len(word) >= 2 and word not in _QUESTION_NOISE
+             and not any(word in actor for actor in actors)]
+    actions = [index for index, word in enumerate(words) if word in _DUTY_ACTIONS]
+    action = words[actions[-1]] if actions else None
+    objects = words[:actions[-1]] if actions else words
+    target = next((word for word in reversed(objects) if word not in _DUTY_ACTIONS), None)
+    return set(words), action, target
+
+
+def matches_duty(segment, scope):
+    words, action, target = scope
+    tokens = content_words(segment)
+    terms = set(tokens)
+    if (len(words & terms) < min(2, len(words)) or (action and action not in terms)
+            or (target and target not in terms)):
+        return False
+    # A single date in a coordinated sentence may belong to a different duty.
+    if len(terms & _DUTY_ACTIONS) > 1 and re.search(r"(?:하고|하며|하되)\s", segment):
+        return False
+    return True
 
 
 def explicit_actors(text, *, question=False):
@@ -83,6 +114,9 @@ def guarded_candidates(question, hits):
     actors = explicit_actors(question, question=True) if temporal else set()
     if len(actors) > 1:
         return []
+    scope = duty_scope(question, actors) if temporal else None
+    if scope and not scope[0]:
+        return []
     offers = []
     for block in hits:
         # A short date quote cannot establish which conditional branch applies.
@@ -92,6 +126,7 @@ def guarded_candidates(question, hits):
         for segment in ENDING.split(block["text"]):
             subjects = explicit_actors(segment) if temporal else set()
             if (not any(word in segment.casefold() for word in words)
+                    or (scope and not matches_duty(segment, scope))
                     or (temporal and (len(subjects) > 1 or (actors and actors != subjects)))
                     or (temporal and (NON_DUTY.search(segment) or not DUTY.search(segment)))):
                 continue
