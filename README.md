@@ -189,6 +189,8 @@ Chrome OCR 검사용 합성 PDF는 `python -m tests.browser_ocr_fixture --font '
 & $ContractPython ml.py evaluate --dataset ko-2026-11-v4 --split validation --device cuda --skip-rag --model runs/models/qwen --adapter runs/retrained-qwen-v4 --output runs/v4-development.json
 ```
 
+반복 안정성 검사에 `--retain-contracts 20`을 더하면 처리한 합성 계약을 20건씩 유지하며 오래된 계약을 차례로 삭제합니다. 계약 ID를 새로 발급하면서 여러 검색 컬렉션을 함께 열고 닫는 경우를 확인합니다. 끝에는 남은 계약·컬렉션·분석 체크포인트 0건과 완료 회수만큼의 삭제를 검사합니다. 완료한 주기가 없으면 성공으로 기록하지 않습니다.
+
 ## 운영 계정 및 PostgreSQL
 
 ### SQLite 백업과 복원

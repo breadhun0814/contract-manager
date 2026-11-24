@@ -4,11 +4,14 @@ import gc
 import json
 import os
 from pathlib import Path
+from contextlib import closing
+import sqlite3
 from time import perf_counter
 from tempfile import TemporaryDirectory
 
 import psutil
 import torch
+from qdrant_client import QdrantClient
 from sqlalchemy import select
 
 from manage import purge
@@ -30,10 +33,14 @@ def main():
     parser.add_argument("--embed-model", type=Path, required=True)
     parser.add_argument("--cycles", type=int, default=100)
     parser.add_argument("--max-seconds", type=int, default=3600)
+    parser.add_argument("--retain-contracts", type=int, default=0,
+                        help="Keep 0-50 completed synthetic contracts until later cycles evict them.")
     parser.add_argument("--output", type=Path, default=Path("runs/runtime-soak.json"))
     args = parser.parse_args()
     if not 1 <= args.cycles <= 1000 or not 1 <= args.max_seconds <= 7200:
         parser.error("--cycles 1-1000, --max-seconds 1-7200을 지정하세요.")
+    if not 0 <= args.retain_contracts <= 50:
+        parser.error("--retain-contracts는 0-50을 지정하세요.")
     torch.set_num_threads(4)
     os.environ.update(AI_LOCAL_ADAPTER=str(args.adapter.resolve()), AI_LOCAL_EMBED_MODEL=str(args.embed_model.resolve()),
                       AI_LOCAL_DEVICE="cpu", AI_EXTRACTION_MODE="spans", AI_ALLOW_OPENAI="0",
@@ -47,6 +54,7 @@ def main():
               "requested_cycles": args.cycles, "max_seconds": args.max_seconds, "threads": 4,
               "torch": torch.__version__, "device": "cpu", "model": str(args.model), "adapter": str(args.adapter),
               "embedding": str(args.embed_model), "query_abstentions": 0, "completed_cycles": 0,
+              "retained_contract_limit": args.retain_contracts, "peak_live_contracts": 0, "deleted_contracts": 0,
               **source_metadata(__file__),
               "resources_before_models": resources(), "records": records, "passed": False}
     scratch = Path("runs/soak-workspaces").resolve()
@@ -66,6 +74,7 @@ def main():
             engine = configure(f"sqlite:///{(folder / 'database.sqlite').as_posix()}")
             try:
                 with open_workspace(folder, str(args.model.resolve()), initialize=True) as client:
+                    live, identifiers = [], set()
                     def post(path, payload):
                         response = client.post("/api" + path, json=payload)
                         response.raise_for_status()
@@ -84,6 +93,13 @@ def main():
                         else:
                             report["query_abstentions"] += 1
 
+                    def erase(contract):
+                        with transaction(engine) as conn:
+                            removed = purge(conn, contract, str(contract))
+                        assert removed["qdrant_collections"] == 1, removed
+                        assert client.get(f"/api/contracts/{contract}").status_code == 404
+                        report["deleted_contracts"] += 1
+
                     for cycle in range(1, args.cycles + 1):
                         if perf_counter() - started >= args.max_seconds:
                             report["stop_reason"] = "time_limit"
@@ -94,6 +110,7 @@ def main():
                                              files={"file": ("synthetic.txt", raw.encode())})
                         upload.raise_for_status()
                         contract, version = upload.json()["id"], upload.json()["version"]
+                        identifiers.add(contract)
                         # The OCR state is synthetic metadata; this test does not measure Tesseract accuracy.
                         with transaction(engine) as conn:
                             blocks = conn.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
@@ -133,14 +150,15 @@ def main():
                         downloaded = client.get(f"/api/obligations/{item['id']}/evidence/{attachment}")
                         downloaded.raise_for_status()
                         assert downloaded.content == proof
-                        with transaction(engine) as conn:
-                            removed = purge(conn, contract, str(contract))
-                        assert removed["qdrant_collections"] == 1, removed
-                        assert client.get(f"/api/contracts/{contract}").status_code == 404
+                        live.append(contract)
+                        report["peak_live_contracts"] = max(report["peak_live_contracts"], len(live))
+                        if len(live) > args.retain_contracts:
+                            erase(live.pop(0))
                         report["completed_cycles"] = cycle
                         if cycle == 1 or cycle % 10 == 0:
                             gc.collect()
-                            record = {"cycle": cycle, "cycle_seconds": round(perf_counter() - cycle_started, 3), **resources()}
+                            record = {"cycle": cycle, "live_contracts": len(live),
+                                      "cycle_seconds": round(perf_counter() - cycle_started, 3), **resources()}
                             records.append(record)
                             save()
                             print(json.dumps(record), flush=True)
@@ -149,6 +167,19 @@ def main():
                     if not records or records[-1]["cycle"] != report["completed_cycles"]:
                         gc.collect()
                         records.append({"cycle": report["completed_cycles"], **resources()})
+                    if not report["completed_cycles"]:
+                        raise RuntimeError("제한 시간 안에 완료한 반복 검증이 없습니다.")
+                    for contract in live:
+                        erase(contract)
+                    assert client.get("/api/contracts").json() == []
+                    with closing(QdrantClient(path=str(folder / "qdrant"))) as index:
+                        assert index.get_collections().collections == []
+                    with closing(sqlite3.connect(folder / "analysis.sqlite")) as graph:
+                        assert graph.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0] == 0
+                    report["distinct_contract_ids"] = len(identifiers)
+                    assert not args.retain_contracts or len(identifiers) == report["completed_cycles"]
+                    assert report["deleted_contracts"] == report["completed_cycles"]
+                    report["remaining_contracts_collections_checkpoints"] = 0
             finally:
                 engine.dispose()
         report.update(passed=True, temporary_stores_removed=True, resources_after_cleanup=resources())
