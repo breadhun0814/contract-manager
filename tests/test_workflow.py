@@ -238,6 +238,33 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(due["refs"][0]["quote"], payment)
         self.assertEqual(self.post(ask, month, self.other).status_code, 404)
 
+    def test_ask_defers_ambiguous_actor_and_condition_with_source_refs(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+
+        upload = self.client.post(f"/api/contracts/{self.contract}/versions", headers=self.owner,
+            files={"file": ("scope.txt", "해든센터는 2071-04-18까지 점검표를 제출한다.".encode())})
+        upload.raise_for_status()
+        ask = f"/versions/{upload.json()['version']}/ask"
+        model = FirstOfferModel()
+        with patch("ai_routes.provider", return_value=model) as factory, patch(
+                "ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}):
+            self.assertEqual(self.post(ask, {"text": "해든센터의 점검표 제출 기한은?"}, self.other).status_code, 404)
+            factory.assert_not_called()
+            for question in ("은솔센터의 점검표 제출 기한은?",
+                             "검수 불합격 시 해든센터의 점검표 제출 기한은?"):
+                with self.subTest(question=question), patch.object(model, "choose", wraps=model.choose) as choose:
+                    result = self.post(ask, {"text": question})
+                    self.assertEqual(result.status_code, 200, result.text)
+                    self.assertFalse(result.json()["verified_answer"])
+                    self.assertTrue(result.json()["refs"])
+                    choose.assert_not_called()
+            result = self.post(ask, {"text": "해든센터의 점검표 제출 기한은?"})
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertTrue(result.json()["verified_answer"])
+            self.assertEqual(result.json()["answer"], "2071-04-18까지")
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

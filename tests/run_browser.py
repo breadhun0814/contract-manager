@@ -40,7 +40,15 @@ def main():
                     raise RuntimeError("테스트 서버가 준비되지 않았습니다.")
                 subprocess.run(["node", "tests/browser.mjs"], env=env, check=True)
             finally:
-                server.terminate()
+                if server.poll() is None:
+                    if os.name == "nt":
+                        # A venv's Windows launcher may own the actual Python server as a child.
+                        # Stop that tree before TemporaryDirectory tries to delete SQLite files.
+                        subprocess.run(["taskkill", "/PID", str(server.pid), "/T", "/F"],
+                                       check=True, stdout=subprocess.DEVNULL)
+                    else:
+                        server.terminate()
+                server.wait(timeout=10)
     return 0
 
 if __name__ == "__main__":

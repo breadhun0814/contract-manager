@@ -29,19 +29,28 @@ NON_DUTY = re.compile(
     r"권고|권장|선택형|예시|예에\s*불과|참고용|참고\s*자료|희망일|임의로|자유롭게|(?:할|해도)\s*수\s*있|"
     r"해도\s*된|명기되지|명시되지|지정되지|정해지지|확정되지|다루지\s*않|면제|우선\s*순위를?\s*정하지")
 DUTY = re.compile(r"기한|시한|마감|까지|이내|즉시|\d\s*일\s*안|해야\s*한|하여야|책임|의무|제출한|발송한|통지한|보관한")
-_ACTOR = re.compile(
-    r"(?<![가-힣])(?P<actor>"
+_ACTOR_NAME = (
+    r"(?<![A-Za-z0-9가-힣])(?P<actor>"
     r"[가-힣]{1,12}[ \t]+(?:담당자|책임자|관리자)|"
     r"[가-힣]{2,16}(?:협의회|위원회|사업소|업체|담당자|책임자|관리자|센터|팀|실|부|반)|"
     r"발주자|공급자|수급인|수탁자|위탁자|임차인|임대인|매수인|매도인|구매자|운영자|채권자|채무자|갑|을"
-    r")(?:은|는|이|가)(?![가-힣])"
+    r")"
 )
-_EXEMPT_SUBJECT = re.compile(r"면제(?:받은|된|\s*대상)|제외된\s*(?:경우|대상)|예외\s*적용\s*대상")
+_ACTOR = re.compile(_ACTOR_NAME + r"(?:은|는|이|가)(?![가-힣])")
+_QUESTION_ACTOR = re.compile(_ACTOR_NAME + r"(?:은|는|이|가|의)(?![가-힣])")
+_EXEMPT_SUBJECT = re.compile(r"면제\s*(?:받은|된|대상)|제외된\s*(?:경우|대상)|예외\s*적용\s*대상")
+_CONDITIONAL_BRANCH = re.compile(
+    r"경우|다만|불구하고|한하여|한해서|"
+    r"(?:할|될|했을|됐을|않을|않았을|없는|있는|하는|되는)\s*때|"
+    r"(?<![가-힣])시(?:에만|에는|에|만)?(?![가-힣])|"
+    r"(?:하면|되면|한다면|된다면|않으면|없으면|있으면)(?![가-힣])"
+)
 
 
-def explicit_actors(text):
+def explicit_actors(text, *, question=False):
     unquoted = re.sub(r"""[“”‘’"'「」]""", "", text)
-    return {re.sub(r"\s+", "", match["actor"]) for match in _ACTOR.finditer(unquoted)}
+    pattern = _QUESTION_ACTOR if question else _ACTOR
+    return {re.sub(r"\s+", "", match["actor"]) for match in pattern.finditer(unquoted)}
 
 
 def candidates(question, hits):
@@ -69,16 +78,21 @@ def guarded_candidates(question, hits):
              if len(word := PARTICLE.sub("", token)) >= 2 and word not in GENERIC}
     if not words:
         return []
-    if temporal and _EXEMPT_SUBJECT.search(question):
+    if temporal and (_EXEMPT_SUBJECT.search(question) or _CONDITIONAL_BRANCH.search(question)):
         return []
-    actors = explicit_actors(question) if temporal else set()
+    actors = explicit_actors(question, question=True) if temporal else set()
     if len(actors) > 1:
         return []
     offers = []
     for block in hits:
+        # A short date quote cannot establish which conditional branch applies.
+        # Inspect the full paragraph so a later exception is not lost on sentence splitting.
+        if temporal and _CONDITIONAL_BRANCH.search(block["text"]):
+            continue
         for segment in ENDING.split(block["text"]):
+            subjects = explicit_actors(segment) if temporal else set()
             if (not any(word in segment.casefold() for word in words)
-                    or (actors and not actors.issubset(explicit_actors(segment)))
+                    or (temporal and (len(subjects) > 1 or (actors and actors != subjects)))
                     or (temporal and (NON_DUTY.search(segment) or not DUTY.search(segment)))):
                 continue
             span = {**block, "text": segment}
