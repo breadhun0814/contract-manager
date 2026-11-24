@@ -896,6 +896,89 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(created.status_code, 200, created.text)
             self.assertEqual(created.json(), {"id": 9, "version": 10})
 
+    @unittest.skipUnless(os.getenv("CONTRACT_TEST_POSTGRES_URL"), "격리된 PostgreSQL 필요")
+    def test_transfer_preserves_ocr_confirmation_and_replacement_retries(self):
+        import hashlib
+        from transfer import sqlite_to_postgres
+        from tests.restore_rehearsal import open_workspace
+        folder = Path(self.directory.name) / "ocr-transfer"
+        folder.mkdir()
+        raw = "가상 운영자는 2085-08-09까지 자료를 제출한다."
+        revised = raw.replace("08-09", "08-16")
+        with open_workspace(folder, "", initialize=True) as client:
+            def post(path, payload):
+                response = client.post("/api" + path, json=payload)
+                response.raise_for_status()
+                return response.json()
+            uploaded = client.post("/api/contracts", data={"info": json.dumps({"title": "가상 OCR 이전"})},
+                files={"file": ("source.txt", raw.encode())})
+            uploaded.raise_for_status()
+            contract, first_version = uploaded.json()["id"], uploaded.json()["version"]
+            definition = {"party": "운영자", "assignee": "fiction", "action": "자료 제출",
+                "rule": {"kind": "fixed", "date": "2085-08-09"}, "refs": [{"id": 1, "quote": raw}]}
+            old = post(f"/versions/{first_version}/obligations", definition)
+            post(f"/obligations/{old['id']}/review", {"state": "approved", "revision": 1, "note": "이전 버전 승인"})
+            uploaded = client.post(f"/api/contracts/{contract}/versions", files={"file": ("revision.txt", revised.encode())})
+            uploaded.raise_for_status()
+            version = uploaded.json()["version"]
+            origin = configure("sqlite:///" + (folder / "database.sqlite").as_posix())
+            try:
+                with transaction(origin) as connection:
+                    connection.execute(versions.update().where(versions.c.id == version).values(state="parsed_ocr", blocks=[
+                        {"id": 1, "text": revised, "page": 1, "box": None, "source": "ocr",
+                         "engine": "synthetic-transfer", "language": "kor"}]))
+            finally:
+                origin.dispose()
+            new = post(f"/versions/{version}/obligations", {**definition, "previous_id": old["id"],
+                "rule": {"kind": "fixed", "date": "2085-08-16"}, "refs": [{"id": 1, "quote": revised}]})
+            path = f"/obligations/{new['id']}/review"
+            item = post(path, {"state": "approved", "revision": 1, "note": "새 원본 숫자 확인", "confirm_ocr_numbers": True})
+            correction_path = f"/versions/{version}/ocr/1/corrections"
+            post(correction_path, {"text": revised.replace("08-16", "08-23"), "reason": "가상 보정"})
+            item = post(path, {"state": "approved", "revision": item["revision"], "note": "보정 확인과 기존 일정 유지",
+                "confirm_ocr_numbers": True, "ocr_review_versions": {"1": 1}})
+            replacement = {"state": "approved", "revision": item["revision"], "note": "이전 일정 대체",
+                           "confirm_ocr_numbers": True, "replace_previous": True}
+            saved = post(path, replacement)
+            self.assertEqual(saved["history"][-1]["ocr_review_carried_versions"], {"1": 1})
+            details_before = client.get(f"/api/contracts/{contract}").json()
+            old_token = client.headers["Authorization"]
+        source = folder / "database.sqlite"
+        source_sha = hashlib.sha256(source.read_bytes()).hexdigest()
+        target = self.postgres_schema(os.environ["CONTRACT_TEST_POSTGRES_URL"])
+        with patch.dict(os.environ, DATABASE_URL=target):
+            command.upgrade(Config("alembic.ini"), "head")
+        engine = configure(target)
+        self.addCleanup(engine.dispose)
+        transferred = sqlite_to_postgres(source, engine)
+        self.assertEqual(transferred["rows"]["obligations"], 2)
+        self.assertEqual(transferred["sessions"], 0)
+        with TestClient(create_app(engine)) as client:
+            self.assertEqual(client.get("/api/contracts", headers={"Authorization": old_token}).status_code, 401)
+            login = client.post("/api/login", json={"name": "fiction", "password": "local-rehearsal-password"})
+            login.raise_for_status()
+            client.headers["Authorization"] = "Bearer " + login.json()["token"]
+            self.assertEqual(client.get(f"/api/contracts/{contract}").json(), details_before)
+            retry = client.post("/api" + path, json=replacement)
+            self.assertEqual(retry.status_code, 200, retry.text)
+            self.assertEqual(retry.json(), saved)
+            later = client.post("/api" + correction_path, json={"text": revised.replace("08-16", "08-30"),
+                "previous_id": 1, "reason": "이전 후 추가 보정"})
+            later.raise_for_status()
+            self.assertEqual(client.post("/api" + path, json=replacement).status_code, 409)
+            checked = client.post("/api" + path, json={**replacement, "revision": saved["revision"],
+                "ocr_review_versions": {"1": 2}})
+            checked.raise_for_status()
+            retry = client.post("/api" + path, json={**replacement, "revision": saved["revision"],
+                "ocr_review_versions": {"1": 2}})
+            self.assertEqual(retry.status_code, 200, retry.text)
+            self.assertEqual(retry.json(), checked.json())
+            self.assertEqual(client.get("/api/review-queue").json(), [])
+            previous = next(item for entry in client.get(f"/api/contracts/{contract}").json()["versions"]
+                            for item in entry["obligations"] if item["id"] == old["id"])
+            self.assertEqual(sum(event["action"] == "superseded" for event in previous["history"]), 1)
+        self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), source_sha)
+
     @unittest.skipUnless(os.getenv("OCR_TEST_REAL") == "1", "한국어 Tesseract 통합 설정 필요")
     def test_white_pages_do_not_starve_later_ocr_and_nonwhite_pages_remain_pending(self):
         from PIL import Image, ImageDraw, ImageFont
@@ -1162,6 +1245,13 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(saved["data"], item["data"])
         self.assertEqual(saved["schedule"], item["schedule"])
         self.assertEqual(self.post(path, request).json(), saved)
+        # The preceding checkpoint had no explicit request flag. Preserve its
+        # retry behavior through the actual previous_id recorded in its audit.
+        legacy = {**saved, "history": [dict(event) for event in saved["history"]]}
+        legacy["history"][-1].pop("replace_previous_requested")
+        with transaction(self.engine) as connection:
+            connection.execute(obligations.update().where(obligations.c.id == saved["id"]).values(history=legacy["history"]))
+        self.assertEqual(self.post(path, request).json(), legacy)
         self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
         details = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()
         former = next(row for v in details["versions"] for row in v["obligations"] if row["id"] == old["id"])
@@ -1171,7 +1261,15 @@ class WorkflowTests(unittest.TestCase):
             "reason": "추가 보정은 새 확인 필요", "previous_id": 1}).raise_for_status()
         self.assertEqual(self.post(path, request).status_code, 409)
         # A genuinely newer correction still needs an explicit new confirmation.
-        self.post(path, {**request, "revision": saved["revision"], "ocr_review_versions": {"1": 2}}).raise_for_status()
+        later_request = {**request, "revision": saved["revision"], "ocr_review_versions": {"1": 2}}
+        later = self.post(path, later_request)
+        later.raise_for_status()
+        retry = self.post(path, later_request)
+        self.assertEqual(retry.status_code, 200, retry.text)
+        self.assertEqual(retry.json(), later.json())
+        self.assertTrue(later.json()["history"][-1]["replace_previous_requested"])
+        self.assertNotIn("previous_id", later.json()["history"][-1])
+        self.assertEqual(self.post(path, {**later_request, "replace_previous": False}).status_code, 409)
 
     def test_editing_or_reopening_review_requires_fresh_ocr_confirmation(self):
         version, raw, item, payload = self.approved_synthetic_ocr_item()

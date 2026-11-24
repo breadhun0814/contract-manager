@@ -826,7 +826,7 @@ def create_app(engine=None):
                 prior_event = row["history"][-1]
                 same_request = (data.revision == row["revision"] - 1 and prior_event["action"] == data.state
                                 and prior_event["note"] == data.note and prior_event["by"] == user["name"]
-                                and bool(prior_event.get("previous_id")) == data.replace_previous
+                                and bool(prior_event.get("replace_previous_requested", prior_event.get("previous_id"))) == data.replace_previous
                                 and bool(prior_event.get("ocr_numbers_checked")) == data.confirm_ocr_numbers
                                 and {int(key): value for key, value in prior_event.get("ocr_review_request_versions",
                                      prior_event.get("ocr_review_versions", {})).items()} == data.ocr_review_versions
@@ -858,6 +858,8 @@ def create_app(engine=None):
                 schedule["occurrences"] = {day: previous.get(day, "todo") for day in schedule["dates"]}
                 progress = occurrence_summary(schedule["occurrences"])
             audit = change(user, data.state, data.note)
+            if data.replace_previous:
+                audit["replace_previous_requested"] = True
             if data.state == "approved" and data.confirm_ocr_numbers:
                 audit["ocr_numbers_checked"] = True
             if data.state == "approved" and ocr_versions:

@@ -80,7 +80,7 @@ $env:ENABLE_DEMO = '0'
 
 ## 모델과 평가
 
-최신 전체 검사는 실제 OCR을 포함해 SQLite 111건 중 110건 통과·PostgreSQL 전용 1건 건너뜀, 격리된 PostgreSQL 17.12에서 111건 모두 통과입니다. TypeScript·Vite 7.3.8 빌드와 실제 Qwen·E5·Tesseract를 함께 사용한 Chrome 검사를 통과했습니다. 승인·일정·증빙·버전·권한과 OCR 보정 재검토 전 완료 제한을 포함합니다. [검증 기록](evaluation/VERIFICATION.md)
+최신 전체 검사는 실제 OCR을 포함해 SQLite 112건 중 110건 통과·PostgreSQL 전용 2건 건너뜀, 격리된 PostgreSQL 17.12에서 112건 모두 통과입니다. TypeScript·Vite 7.3.8 빌드와 실제 Qwen·E5·Tesseract를 함께 사용한 Chrome 검사를 통과했습니다. 승인·일정·증빙·버전·권한과 OCR 보정 재검토 전 완료 제한을 포함합니다. [검증 기록](evaluation/VERIFICATION.md)
 
 최신 앱 코드의 ZIP을 새 폴더에 풀어 설치·화면 재빌드·데모 실행을 확인했습니다. 합성 계약 13건의 원문 15개·증빙 1개 해시, 계약 상세·일정·대기함이 중지 백업·새 경로 복원 전후 같았습니다. Git 없는 ZIP 코드의 실제 모델 반복과 분석 재개도 통과했습니다. 같은 Windows 컴퓨터의 별도 폴더 검사이며 물리적으로 다른 PC에서 수행한 검사는 아닙니다. [ZIP 설치·복원](evaluation/fresh-source-zip-20261124.json)
 
@@ -97,6 +97,8 @@ $env:ENABLE_DEMO = '0'
 기본 어댑터는 실제 API·Chrome에서 확인한 v3이며 v4 체크포인트는 개발 비교용입니다. CPU·이전 GPU 실험과 학습·검증·최종 시험을 [실행 기록](evaluation/VERIFICATION.md)에서 구분합니다. Qwen·E5·v3 모델 파일 14개의 SHA-256도 기존 재현 기록과 일치했습니다. [파일 무결성](evaluation/runtime-artifact-integrity-20261124.json)
 
 복합 계약 질의와 OCR 숫자는 원본 대조·사람 승인이 필요합니다. 실제 기업 계약, 외부 OpenAI 실호출, Linux 설치와 조직 인증·운영 배포 평가는 남아 있습니다.
+
+실제 계약 평가를 준비할 때는 [기록 절차](evaluation/REAL_CONTRACT_REVIEW.md)와 [합성 양식](examples/review-session.synthetic.json)을 사용합니다. 최초 모델 결과와 사람이 수정한 승인 결과를 분리하고 미실행·미확정 사례를 통과로 세지 않습니다. 양식은 평가를 실행하거나 실계약 성적을 제공하지 않습니다.
 
 ## 운영 전 확인이 남은 항목
 

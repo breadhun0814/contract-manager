@@ -58,6 +58,7 @@ def main():
               "embedding": str(args.embed_model), "query_abstentions": 0, "completed_cycles": 0,
               "retained_contract_limit": args.retain_contracts, "peak_live_contracts": 0, "deleted_contracts": 0,
               "version_replacement_enabled": args.replace_previous, "version_replacement_cycles": 0,
+              "replacement_review_retry_cycles": 0,
               **source_metadata(__file__),
               "resources_before_models": resources(), "records": records, "passed": False}
     scratch = Path("runs/soak-workspaces").resolve()
@@ -166,8 +167,21 @@ def main():
                             assert former["state"] == "superseded" and sum(
                                 event["action"] == "superseded" for event in former["history"]) == 1, former
                             report["version_replacement_cycles"] += 1
-                        query(version, "2035-01-23", 2)
-                        query(version, "2035-01-23", 2)
+                            last = raw.replace("2035-01-09", "2035-01-30")
+                            post(f"/versions/{version}/ocr/1/corrections", {
+                                "text": last, "previous_id": 2, "reason": "대체 이후 합성 보정"})
+                            replacement_review = {**replacement, "revision": item["revision"],
+                                "ocr_review_versions": {"1": 3}, "note": "대체 상태를 유지한 추가 OCR 보정 확인"}
+                            item = post(f"/obligations/{item['id']}/review", replacement_review)
+                            assert item["history"][-1]["replace_previous_requested"]
+                            assert "previous_id" not in item["history"][-1]
+                            assert post(f"/obligations/{item['id']}/review", replacement_review) == item
+                            report["replacement_review_retry_cycles"] += 1
+                            query(version, "2035-01-30", 3)
+                        else:
+                            query(version, "2035-01-23", 2)
+                        expected_date, correction_id = ("2035-01-30", 3) if args.replace_previous else ("2035-01-23", 2)
+                        query(version, expected_date, correction_id)
                         proof = f"합성 증빙 {cycle}".encode()
                         complete = client.post(f"/api/obligations/{item['id']}/progress-with-file",
                             data={"info": json.dumps({"state": "done", "revision": item["revision"], "note": "합성 이행 완료"})},
