@@ -1,0 +1,168 @@
+"""Repeat a known synthetic lifecycle with real local models and record resource use."""
+import argparse
+import gc
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+from time import perf_counter
+from tempfile import TemporaryDirectory
+
+import psutil
+import torch
+from sqlalchemy import select
+
+from manage import purge
+from store import configure, transaction, versions
+from tests.restore_rehearsal import open_workspace
+
+
+def resources():
+    process = psutil.Process()
+    return {"rss_mib": round(process.memory_info().rss / 2**20, 2),
+            "handles": process.num_handles() if os.name == "nt" else process.num_fds()}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--adapter", type=Path, required=True)
+    parser.add_argument("--embed-model", type=Path, required=True)
+    parser.add_argument("--cycles", type=int, default=100)
+    parser.add_argument("--max-seconds", type=int, default=3600)
+    parser.add_argument("--output", type=Path, default=Path("runs/runtime-soak.json"))
+    args = parser.parse_args()
+    if not 1 <= args.cycles <= 1000 or not 1 <= args.max_seconds <= 7200:
+        parser.error("--cycles 1-1000, --max-seconds 1-7200을 지정하세요.")
+    torch.set_num_threads(4)
+    os.environ.update(AI_LOCAL_ADAPTER=str(args.adapter.resolve()), AI_LOCAL_EMBED_MODEL=str(args.embed_model.resolve()),
+                      AI_LOCAL_DEVICE="cpu", AI_EXTRACTION_MODE="spans", AI_ALLOW_OPENAI="0",
+                      HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    args.output = args.output.resolve()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    records = []
+    started = perf_counter()
+    report = {"synthetic": True, "real_local_models": True, "synthetic_ocr_metadata": True,
+              "purpose": "Repeated lifecycle/resource stability, not extraction or enterprise-contract accuracy.",
+              "requested_cycles": args.cycles, "max_seconds": args.max_seconds, "threads": 4,
+              "torch": torch.__version__, "device": "cpu", "model": str(args.model), "adapter": str(args.adapter),
+              "embedding": str(args.embed_model), "query_abstentions": 0, "completed_cycles": 0,
+              "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+              "resources_before_models": resources(), "records": records, "passed": False}
+    scratch = Path("runs/soak-workspaces").resolve()
+    scratch.mkdir(parents=True, exist_ok=True)
+
+    def save():
+        report["elapsed_seconds"] = round(perf_counter() - started, 3)
+        temporary = args.output.with_suffix(".tmp")
+        temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(args.output)
+
+    try:
+        with TemporaryDirectory(prefix="synthetic-", dir=scratch) as directory:
+            folder = Path(directory).resolve()
+            if not folder.is_relative_to(scratch):
+                raise RuntimeError("합성 검증 경로를 확인하세요.")
+            engine = configure(f"sqlite:///{(folder / 'database.sqlite').as_posix()}")
+            try:
+                with open_workspace(folder, str(args.model.resolve()), initialize=True) as client:
+                    def post(path, payload):
+                        response = client.post("/api" + path, json=payload)
+                        response.raise_for_status()
+                        return response.json()
+
+                    def detail(contract):
+                        response = client.get(f"/api/contracts/{contract}")
+                        response.raise_for_status()
+                        return response.json()["versions"][0]
+
+                    def query(version, expected, correction):
+                        result = post(f"/versions/{version}/ask", {"text": "목록 제출 날짜는?"})
+                        assert result["refs"] and result["refs"][0].get("correction_id") == correction, result
+                        if result["verified_answer"]:
+                            assert result["answer"] == expected + "까지", result
+                        else:
+                            report["query_abstentions"] += 1
+
+                    for cycle in range(1, args.cycles + 1):
+                        if perf_counter() - started >= args.max_seconds:
+                            report["stop_reason"] = "time_limit"
+                            break
+                        cycle_started = perf_counter()
+                        raw = "가상의 운영자는 2035-01-09까지 목록을 제출한다."
+                        upload = client.post("/api/contracts", data={"info": json.dumps({"title": f"가상 반복 검증 {cycle}"})},
+                                             files={"file": ("synthetic.txt", raw.encode())})
+                        upload.raise_for_status()
+                        contract, version = upload.json()["id"], upload.json()["version"]
+                        # The OCR state is synthetic metadata; this test does not measure Tesseract accuracy.
+                        with transaction(engine) as conn:
+                            blocks = conn.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
+                            blocks = [{**block, "source": "ocr", "engine": "synthetic-soak", "language": "kor"}
+                                      for block in blocks]
+                            conn.execute(versions.update().where(versions.c.id == version).values(blocks=blocks, state="parsed_ocr"))
+                        post(f"/versions/{version}/analyze", {})
+                        document = detail(contract)
+                        assert document["job"]["state"] == "waiting", document["job"]
+                        item, = document["obligations"]
+                        corrected = raw.replace("2035-01-09", "2035-01-16")
+                        post(f"/versions/{version}/ocr/1/corrections", {"text": corrected, "reason": "합성 반복 검증 첫 보정"})
+                        edited = client.put(f"/api/obligations/{item['id']}", json={**item["data"],
+                            "revision": item["revision"], "party": "운영자", "assignee": "fiction", "action": "목록 제출",
+                            "rule": {"kind": "fixed", "date": "2035-01-16"},
+                            "refs": [{"id": 1, "quote": corrected, "correction_id": 1}], "reason": "합성 정답에 따른 검토"})
+                        edited.raise_for_status()
+                        item = post(f"/obligations/{item['id']}/review", {"state": "approved", "revision": edited.json()["revision"],
+                            "note": "합성 원문 숫자 대조", "confirm_ocr_numbers": True})
+                        post(f"/versions/{version}/finish-review", {})
+                        query(version, "2035-01-16", 1)
+                        latest = raw.replace("2035-01-09", "2035-01-23")
+                        post(f"/versions/{version}/ocr/1/corrections", {"text": latest, "previous_id": 1, "reason": "합성 추가 보정"})
+                        current = detail(contract)["obligations"][0]
+                        assert current["ocr_updates"], current
+                        item = post(f"/obligations/{item['id']}/review", {"state": "approved", "revision": current["revision"],
+                            "note": "합성 최근 보정 확인과 기존 일정 보존", "confirm_ocr_numbers": True,
+                            "ocr_review_versions": current["ocr_review_versions"]})
+                        query(version, "2035-01-23", 2)
+                        query(version, "2035-01-23", 2)
+                        proof = f"합성 증빙 {cycle}".encode()
+                        complete = client.post(f"/api/obligations/{item['id']}/progress-with-file",
+                            data={"info": json.dumps({"state": "done", "revision": item["revision"], "note": "합성 이행 완료"})},
+                            files={"file": ("proof.txt", proof)})
+                        complete.raise_for_status()
+                        attachment = complete.json()["history"][-1]["attachment"]["id"]
+                        downloaded = client.get(f"/api/obligations/{item['id']}/evidence/{attachment}")
+                        downloaded.raise_for_status()
+                        assert downloaded.content == proof
+                        with transaction(engine) as conn:
+                            removed = purge(conn, contract, str(contract))
+                        assert removed["qdrant_collections"] == 1, removed
+                        assert client.get(f"/api/contracts/{contract}").status_code == 404
+                        report["completed_cycles"] = cycle
+                        if cycle == 1 or cycle % 10 == 0:
+                            gc.collect()
+                            record = {"cycle": cycle, "cycle_seconds": round(perf_counter() - cycle_started, 3), **resources()}
+                            records.append(record)
+                            save()
+                            print(json.dumps(record), flush=True)
+                    else:
+                        report["stop_reason"] = "cycle_limit"
+                    if not records or records[-1]["cycle"] != report["completed_cycles"]:
+                        gc.collect()
+                        records.append({"cycle": report["completed_cycles"], **resources()})
+            finally:
+                engine.dispose()
+        report.update(passed=True, temporary_stores_removed=True, resources_after_cleanup=resources())
+        report["sampled_peak_rss_mib"] = max(record["rss_mib"] for record in records)
+        report["sampled_peak_handles"] = max(record["handles"] for record in records)
+    except Exception as error:
+        report.update(error=type(error).__name__ + ": " + str(error), resources_at_failure=resources())
+        save()
+        raise
+    save()
+    print(json.dumps({key: value for key, value in report.items() if key != "records"}), flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -168,6 +168,8 @@ Chrome OCR 검사용 합성 PDF는 `python -m tests.browser_ocr_fixture --font '
 
 이 실제 모델 복원 검사는 `AI_EXTRACTION_MODE`가 없으면 `spans`를 사용하며 CPU 추론 스레드는 기본 4개입니다. `--threads 1`부터 `--threads 32`까지 지정할 수 있습니다. 앱을 별도로 실행할 때는 위 로컬 모델 연결 절의 환경 변수를 적용하세요. 분석 실패 시에는 HTTP 응답과 분석 상태의 오류 유형을 출력합니다.
 
+`python -m tests.runtime_soak --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5 --cycles 100 --max-seconds 3600 --output runs/runtime-soak.json`은 실제 로컬 모델로 합성 계약의 분석·OCR 보정 이력·승인·검색 인덱스 갱신·증빙·삭제를 반복합니다. 별도 임시 DB와 인덱스만 사용하며, 주기별 메모리와 핸들 수 및 실행 코드 정보를 기록합니다. OCR 상태는 합성 메타데이터이고 Tesseract 인식이나 기업 계약 정확도를 평가하지 않습니다. 제한 시간은 새 주기를 시작하기 전에 확인하므로 진행 중인 한 주기는 끝까지 실행합니다.
+
 학습·검증 개발 자료는 `python ml.py export-development --dataset ko-2026-11-v3 --output runs/development.json`으로 내보낼 수 있습니다. [가상 데이터 스키마](examples/corpus.schema.json)
 
 검증과 시험은 합성 계약에 한정했습니다. Qwen 0.5B v3의 별도 시험 20건에서 의무 추출 F1은 **0.00 → 0.47**, 원문 근거 F1은 **0.13 → 0.83**, 기한 표현 F1은 **0.07 → 0.47**이었습니다. 조건 추출 F1은 0.00으로, 조건부 의무의 원문 대조가 필요합니다. 별도의 RAG 시험 20건에서는 인용·보류를 19건 맞혔습니다. [측정 방법과 실행 기록](evaluation/VERIFICATION.md)
