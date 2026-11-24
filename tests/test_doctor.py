@@ -2,8 +2,11 @@ import hashlib
 import io
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -151,6 +154,26 @@ class DoctorTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertNotIn("private-language-path", json.dumps(report))
         self.assertNotIn("synthetic-secret-do-not-echo", json.dumps(report))
+
+    def test_cli_emits_utf8_with_ascii_environment_and_preserves_exit_codes(self):
+        root = Path(doctor.__file__).resolve().parent
+        env = dict(os.environ, PYTHONIOENCODING="ascii", PYTHONUTF8="0", AI_LOCAL_MODEL="", AI_LOCAL_ADAPTER="",
+                   AI_LOCAL_EMBED_MODEL="", AI_ALLOW_OPENAI="0", OPENAI_API_KEY=self.env["OPENAI_API_KEY"],
+                   DATABASE_URL=self.env["DATABASE_URL"])
+        command = [sys.executable, str(root / "doctor.py")]
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        normal = subprocess.run(command, cwd=root, env=env, capture_output=True, timeout=20, **flags)
+        self.assertEqual(normal.returncode, 0, normal.stderr.decode("utf-8", errors="replace"))
+        self.assertTrue(json.loads(normal.stdout.decode("utf-8"))["passed"])
+        self.assertIn("설치 사전".encode("utf-8"), normal.stdout)
+        self.assertNotIn(self.env["OPENAI_API_KEY"].encode(), normal.stdout + normal.stderr)
+        output = self.root / "keep.json"
+        output.write_bytes(b"existing-report")
+        existing = subprocess.run([*command, "--output", str(output)], cwd=root, env=env,
+                                  capture_output=True, timeout=20, **flags)
+        self.assertEqual(existing.returncode, 2, existing.stderr.decode("utf-8", errors="replace"))
+        self.assertIn("기존 파일".encode("utf-8"), existing.stderr)
+        self.assertEqual(output.read_bytes(), b"existing-report")
 
 
 if __name__ == "__main__":

@@ -82,7 +82,7 @@ $env:ENABLE_DEMO = '0'
 
 ## 모델과 평가
 
-최신 전체 검사는 실제 OCR을 포함해 SQLite 112건 중 110건 통과·PostgreSQL 전용 2건 건너뜀, 격리된 PostgreSQL 17.12에서 112건 모두 통과입니다. TypeScript·Vite 7.3.8 빌드와 실제 Qwen·E5·Tesseract를 함께 사용한 Chrome 검사를 통과했습니다. 승인·일정·증빙·버전·권한과 OCR 보정 재검토 전 완료 제한을 포함합니다. [검증 기록](evaluation/VERIFICATION.md)
+최신 전체 검사는 실제 OCR을 포함해 SQLite 113건 중 111건 통과·PostgreSQL 전용 2건 건너뜀, 격리된 PostgreSQL 17.12에서 113건 모두 통과입니다. TypeScript·Vite 7.3.8 빌드와 실제 Qwen·E5·Tesseract를 함께 사용한 Chrome 검사를 통과했습니다. 승인·일정·증빙·버전·권한과 OCR 보정 재검토 전 완료 제한을 포함합니다. [검증 기록](evaluation/VERIFICATION.md)
 
 최신 앱 코드의 ZIP을 새 폴더에 풀어 설치·화면 재빌드·데모 실행을 확인했습니다. 합성 계약 13건의 원문 16개·증빙 1개 해시, 계약 상세·일정·대기함이 중지 백업·새 경로 복원 전후 같았습니다. Git 없는 ZIP 코드의 실제 모델 Chrome과 백업 복원·분석 검토 재개도 통과했습니다. 같은 Windows 컴퓨터의 별도 폴더 검사이며 물리적으로 다른 PC에서 수행한 검사는 아닙니다. [ZIP 설치·복원](evaluation/fresh-source-zip-20261124.json)
 

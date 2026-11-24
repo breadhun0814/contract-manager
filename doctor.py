@@ -205,6 +205,9 @@ def collect(root=None, env=None, *, check_ocr=False):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description="앱을 정상 종료한 뒤 실행하는 설치 진단. 계약 내용·키를 출력하지 않음")
     parser.add_argument("--check-ocr", action="store_true", help="로컬 Tesseract의 언어팩 목록 확인")
     parser.add_argument("--output", type=Path, help="새 UTF-8 JSON 파일로 저장. 기존 파일은 덮어쓰지 않음")

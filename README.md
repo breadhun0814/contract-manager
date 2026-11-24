@@ -146,7 +146,7 @@ RAG는 현재 계약과 버전의 검색 결과에서 원문에 있는 구절을
 
 ## 개발 및 평가 재현
 
-현재 전체 회귀는 실제 OCR을 포함해 SQLite 112건 중 110건 통과·PostgreSQL 전용 2건 제외, PostgreSQL 17.12에서 112건 모두 통과했습니다. 실제 Qwen·E5·Tesseract Chrome과 새 폴더 설치·백업 복원을 따로 확인했습니다. 같은 Windows 컴퓨터에서 실행한 검사이며 실제 기업 계약·OpenAI 실호출·Linux·조직 인증·운영 배포는 미검증입니다. [최신 검증 기록](evaluation/VERIFICATION.md)
+현재 전체 회귀는 실제 OCR을 포함해 SQLite 113건 중 111건 통과·PostgreSQL 전용 2건 제외, PostgreSQL 17.12에서 113건 모두 통과했습니다. 실제 Qwen·E5·Tesseract Chrome과 새 폴더 설치·백업 복원을 따로 확인했습니다. 같은 Windows 컴퓨터에서 실행한 검사이며 실제 기업 계약·OpenAI 실호출·Linux·조직 인증·운영 배포는 미검증입니다. [최신 검증 기록](evaluation/VERIFICATION.md)
 
 현재 기한 질의 정책의 고정 CPU 회귀 60건에서는 오답 인용 3→1건, 정답 인용 28→24건, 전체 정답 55→53건으로 바뀌었습니다. 답할 수 있는 질문의 과도한 보류가 늘었으므로 전체 정확도 개선으로 해석하지 않습니다. 이 결과로 최종 시험 사례에 맞춰 규칙을 조정하지 않았습니다. [CPU 비교](evaluation/rag-cpu-comparison-20261124.json)
 
@@ -215,7 +215,7 @@ ML 가상환경의 `python -m tests.queue_model_rehearsal --model runs/models/qw
 
 Python·코어 잠금 패키지·배포 HTML과 JS/CSS·SQLite 스키마를 확인합니다. 로컬 모델을 설정했다면 ML 패키지와 설정된 모델·어댑터·E5의 설정·토크나이저·가중치 및 분할 파일 존재를 확인합니다. `--check-ocr`은 로컬 Tesseract의 언어팩 목록만 읽습니다. 모델 추론·OCR 인식·외부 API 호출·PostgreSQL 접속은 수행하지 않으며 파일 존재 확인은 모델 가중치의 무결성 검증과 구분합니다.
 
-DB가 없으면 만들지 않고 경고합니다. WAL·저널이 있거나 검사 중 파일이 변경되면 DB 검사를 보류합니다. 보고서는 계약 내용·계정·DB 주소·API 키·도구 오류 원문을 포함하지 않습니다. 오류가 없으면 종료 코드 0, 진단 오류가 있으면 1입니다. 경고와 미실행 항목은 `checks`와 `warnings`에서 확인하며 `passed=true`를 실제 앱·모델 검증 통과로 해석하지 않습니다. `--output`은 새 UTF-8 파일만 만들고 기존 보고서를 덮어쓰지 않습니다.
+DB가 없으면 만들지 않고 경고합니다. WAL·저널이 있거나 검사 중 파일이 변경되면 DB 검사를 보류합니다. 보고서는 계약 내용·계정·DB 주소·API 키·도구 오류 원문을 포함하지 않습니다. 오류가 없으면 종료 코드 0, 진단 오류가 있으면 1입니다. 경고와 미실행 항목은 `checks`와 `warnings`에서 확인하며 `passed=true`를 실제 앱·모델 검증 통과로 해석하지 않습니다. 표준 출력과 오류 출력도 UTF-8로 내보냅니다. `--output`은 새 UTF-8 파일만 만들고 기존 보고서를 덮어쓰지 않습니다.
 
 ## 운영 계정 및 PostgreSQL
 
