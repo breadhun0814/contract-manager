@@ -77,6 +77,7 @@ function App() {
   const [verifiedOcrNumbers,setVerifiedOcrNumbers]=useState(false);
   const [verifiedOcrUpdates,setVerifiedOcrUpdates]=useState(false);
   const [ocrBlankPages,setOcrBlankPages]=useState<number[]>([]);
+  const [ocrStartPage,setOcrStartPage]=useState('1');
   const [verifiedQualifiers,setVerifiedQualifiers]=useState(false);
   const [name,setName]=useState('');
   const [password,setPassword]=useState('');
@@ -154,7 +155,7 @@ function App() {
     });
     return ()=>{current=false;};
   },[tab,account?.token]);
-  useEffect(()=>{setConsent(false);setAnswer(null);setPartialReviewed(false);setActiveAnalysis(null);setOcrBlankPages([]);},[selected]);
+  useEffect(()=>{setConsent(false);setAnswer(null);setPartialReviewed(false);setActiveAnalysis(null);setOcrBlankPages([]);setOcrStartPage('1');},[selected]);
   useEffect(()=>{
     if(!account||!contract||!version||!isPendingAnalysis(version.job?.state)) return;
     const contractId=contract.id;
@@ -270,8 +271,9 @@ function App() {
         <div className="desk">
         <section className="card"><div className="bar"><h2>계약 원문</h2><button onClick={()=>act(()=>download('/versions/'+version.id+'/original',version.filename))}>원본 받기</button></div>
           {version.state==='ocr_required'&&<><p className="alert">텍스트가 없는 페이지가 있습니다. OCR 확인이 필요합니다.</p>
+            {canReview&&settings?.ocr_ready&&<Field label="OCR 시작 페이지" type="number" value={ocrStartPage} set={setOcrStartPage}/>}
             {canReview&&(settings?.ocr_ready?<button onClick={()=>act(async()=>{
-              const result=await api<{state:string;unresolved_pages:number[];blank_pages?:number[]}>('/versions/'+version.id+'/ocr',{method:'POST'});
+              const result=await api<{state:string;unresolved_pages:number[];blank_pages?:number[]}>('/versions/'+version.id+'/ocr',write('POST',{start_page:Number(ocrStartPage)}));
               await load(contract.id,version.id,item?.id);
               setOcrBlankPages(result.blank_pages??[]);
               if(result.unresolved_pages.length) throw new Error('인식되지 않은 페이지 '+result.unresolved_pages.join(', ')+'쪽을 확인하세요.');

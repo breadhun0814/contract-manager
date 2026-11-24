@@ -45,7 +45,7 @@ def coverage(lines):
                for text, _, confidence in lines)
 
 
-def recognize(raw, source, tool):
+def recognize(raw, source, tool, *, start_page=1):
     language = os.getenv("OCR_LANGUAGES", "kor+eng")
     command = [tool, "stdin", "stdout", "-l", language, "--dpi", "240", "-c", "tessedit_create_tsv=1"]
     if directory := os.getenv("OCR_TESSDATA"):
@@ -58,8 +58,10 @@ def recognize(raw, source, tool):
     processed = 0
     expires = monotonic() + 180
     with pdfplumber.open(io.BytesIO(raw)) as pdf:
+        if type(start_page) is not int or not 1 <= start_page <= len(pdf.pages):
+            raise ValueError("OCR 시작 페이지가 PDF 페이지 범위를 벗어납니다.")
         missing = [page for page in pdf.pages if page.page_number not in seen]
-        for page in missing:
+        for page in (page for page in missing if page.page_number >= start_page):
             if processed >= 20:
                 break
             if monotonic() >= expires:

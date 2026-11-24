@@ -145,6 +145,9 @@ class OCRCorrection(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
     previous_id: int | None = None
 
+class OCRBatch(BaseModel):
+    start_page: StrictInt = Field(default=1, ge=1, le=100)
+
 class CalendarInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     previous_id: int | None = None
@@ -621,7 +624,7 @@ def create_app(engine=None):
                 "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
     @app.post("/api/versions/{identifier}/ocr")
-    def run_ocr(identifier: int, request: Request):
+    def run_ocr(identifier: int, request: Request, data: OCRBatch | None = None):
         from subprocess import SubprocessError
         from ocr import executable, recognize
 
@@ -636,7 +639,8 @@ def create_app(engine=None):
         if not tool:
             raise HTTPException(503, "서버에 Tesseract와 한국어 언어팩을 설정하세요.")
         try:
-            blocks, unresolved, blank_pages = recognize(version["raw"], version["blocks"], tool)
+            blocks, unresolved, blank_pages = recognize(version["raw"], version["blocks"], tool,
+                                                        start_page=data.start_page if data else 1)
         except (OSError, SubprocessError) as error:
             raise HTTPException(502, "OCR 실행에 실패했습니다. 실행 경로, 언어팩 및 처리 시간 한도를 확인하세요.") from error
         if not blocks and not unresolved:

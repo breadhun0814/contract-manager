@@ -201,6 +201,7 @@ try {
     await page.getByRole('button',{name:'계약 등록',exact:true}).click();
     await page.getByRole('button',{name:'한국어 OCR 실행',exact:true}).click();
     await page.getByText('인식되지 않은 페이지 22, 23, 24쪽을 확인하세요.',{exact:true}).waitFor({timeout:60000});
+    await page.getByLabel('OCR 시작 페이지',{exact:true}).fill('22');
     await page.getByRole('button',{name:'한국어 OCR 실행',exact:true}).click();
     await page.getByText('흰색 빈 페이지 24쪽은 텍스트 없이 처리했습니다. 원본 PDF는 보존됩니다.',{exact:true}).waitFor({timeout:60000});
     await page.getByText('OCR 인식 텍스트가 포함되어 있습니다. 근거를 원본 PDF와 대조하세요.',{exact:true}).waitFor();

@@ -941,6 +941,44 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual((current["state"], current["blocks"]), ("ocr_required", []))
 
     @unittest.skipUnless(os.getenv("OCR_TEST_REAL") == "1", "한국어 Tesseract 통합 설정 필요")
+    def test_ocr_start_page_can_reach_text_after_unresolved_nonwhite_pages(self):
+        from PIL import Image, ImageDraw, ImageFont
+        from pypdf import PdfReader
+        gray = Image.new("RGB", (600, 400), (254, 254, 254))
+        gray_pdf = io.BytesIO()
+        gray.save(gray_pdf, format="PDF", resolution=160)
+        gray_reader = PdfReader(io.BytesIO(gray_pdf.getvalue()))
+        writer = PdfWriter()
+        for _ in range(20):
+            writer.add_page(gray_reader.pages[0])
+        image = Image.new("RGB", (1400, 900), "white")
+        font = ImageFont.truetype(os.environ["OCR_TEST_FONT"], 48)
+        ImageDraw.Draw(image).text((70, 180), "가상 운영자는 자료 83개를 전달한다.", font=font, fill="black")
+        scan = io.BytesIO()
+        image.save(scan, format="PDF", resolution=160)
+        writer.add_page(PdfReader(io.BytesIO(scan.getvalue())).pages[0])
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        raw = buffer.getvalue()
+        version = self.upload_version("unresolved-prefix.pdf", raw)
+        path = f"/versions/{version}/ocr"
+        initial = self.post(path, {})
+        initial.raise_for_status()
+        self.assertEqual(initial.json()["unresolved_pages"], list(range(1, 22)))
+        for invalid in (0, 22, 101, True, 1.5):
+            with self.subTest(start_page=invalid):
+                self.assertEqual(self.post(path, {"start_page": invalid}).status_code, 422)
+        self.assertEqual(self.post(path, {"start_page": 21}, self.other).status_code, 404)
+        later = self.post(path, {"start_page": 21})
+        later.raise_for_status()
+        self.assertEqual(later.json()["state"], "ocr_required")
+        self.assertEqual(later.json()["unresolved_pages"], list(range(1, 21)))
+        current = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]
+        self.assertTrue(current["blocks"])
+        self.assertEqual({block["page"] for block in current["blocks"]}, {21})
+        self.assertEqual(self.client.get(f"/api/versions/{version}/original", headers=self.owner).content, raw)
+
+    @unittest.skipUnless(os.getenv("OCR_TEST_REAL") == "1", "한국어 Tesseract 통합 설정 필요")
     def test_korean_tesseract_preserves_raw_and_citations(self):
         from PIL import Image, ImageDraw, ImageFont
         image = Image.new("RGB", (1350, 900), "white")

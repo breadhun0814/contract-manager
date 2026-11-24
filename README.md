@@ -84,6 +84,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start-demo.ps1
 
 다중 페이지 합성 재현은 `python -m tests.ocr_multipage_rehearsal --font 'C:\Windows\Fonts\malgun.ttf' --output runs/ocr-multipage.json`으로 실행합니다. 디지털 본문·가로/세로 스캔·회전·빈 페이지가 있는 24쪽 PDF를 만들고 두 차례 처리, 원문 보존·좌표·영역 이미지를 검사합니다. `TEST_OCR_MULTIPAGE_PDF`에 생성한 PDF의 전체 경로를 지정하면 Chrome 검사에서도 확인합니다.
 
+앞쪽에 인식 실패 페이지가 몰려 있으면 **OCR 시작 페이지**를 지정해 뒤 본문부터 처리할 수 있습니다. 기본값은 1이며 해당 시작 쪽 이후의 미처리 비백색 페이지를 최대 20쪽 인식합니다. 앞쪽 미해결 페이지도 계속 안내하므로 원본을 대조해 별도 OCR 처리본 등으로 보완합니다. 읽은 페이지의 텍스트·보정은 재처리하지 않습니다.
+
 ## 로컬 모델 연결
 
 모델 설정 없이 합성 데모와 수동 검토, 원문 키워드 검색을 사용할 수 있습니다. Qwen 추출과 다국어 E5 임베딩을 시험하려면 Windows PowerShell에서 아래 명령을 실행합니다. 공개 모델 다운로드는 약 1.4 GB입니다. 프로젝트에 Qwen LoRA 어댑터와 평가 기록을 포함했습니다. [Qwen 모델 카드](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) · [다국어 E5 모델 카드](https://huggingface.co/intfloat/multilingual-e5-small)
