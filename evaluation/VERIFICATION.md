@@ -9,6 +9,7 @@
 - 전체 SQLite 검사: `python -m unittest discover -s tests -v`의 43건 중 41건 통과, 실제 한국어 Tesseract와 PostgreSQL 전용 검사 2건은 설정이 없어 건너뛰었습니다. `pip check` 통과.
 - 프런트엔드: `npm run build`의 TypeScript 검사와 Vite 빌드 통과. 시스템 npm 대신 pnpm dlx의 npm 11.6.2로 동일 스크립트를 실행했습니다.
 - Chrome: `TEST_BROWSER_PATH`로 설치된 Chrome을 지정해 등록·정확한 인용·승인·일정·증빙·버전 대체·달력·다른 조항 예외 연결 및 감사 이력 검사를 통과했습니다. 처음에는 업무 검사가 통과한 뒤 Windows 가상환경의 서버 자식 프로세스가 SQLite를 잡고 있어 정리가 실패했습니다. 검사기가 해당 프로세스 트리 종료를 기다리도록 수정한 뒤 전체 명령 종료 코드 0을 확인했습니다.
+- 의존성 보안: 설치 감사에서 기존 Vite 7.2.2의 높은 심각도 경고를 확인했습니다. [공식 보안 공지](https://github.com/advisories/GHSA-587h-7wmj-h5pm)와 [7.3.8 출시 기록](https://github.com/vitejs/vite/releases/tag/v7.3.8)을 확인한 뒤 같은 7.x의 7.3.8로 고정 버전·잠금 파일과 배포 빌드를 갱신했습니다. npm 설치 감사는 취약점 0건을 보고했고, 갱신 후 빌드와 Chrome 검사도 통과했습니다. 이는 npm 감사 범위의 결과입니다.
 
 샌드박스 실행에서는 Windows 비동기 루프의 로컬 소켓 연결이 대기해 API 검사와 Chrome 서버 시작을 완료하지 못했습니다. 로컬 통신이 가능한 실행 권한으로 위 검사를 수행했습니다. 실제 Qwen·E5, OpenAI, OCR, PostgreSQL, Linux와 실제 기업 계약 평가는 이번에 실행하지 않았습니다. 기존 최종 시험 자료는 이번 규칙 개발에 열거나 사용하지 않았습니다. 아래 모델 점수는 이전 정책에서 측정한 기록이며 새 정책의 정확도로 해석하지 않습니다.
 
