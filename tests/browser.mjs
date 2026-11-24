@@ -160,7 +160,30 @@ try {
     await comparison.getByRole('heading',{name:'근거로 선택한 보정 1'}).waitFor();
     await comparison.getByRole('heading',{name:'최근 보정 2'}).waitFor();
     if(process.env.TEST_OCR_SCREENSHOT) await comparison.screenshot({path:process.env.TEST_OCR_SCREENSHOT});
+    await page.getByLabel('계약상 의무 주체').fill('수급인');
+    await page.getByLabel('의무 행위').fill('가상 OCR 근거 검토');
+    await page.getByRole('button',{name:'의무 저장',exact:true}).click();
+    const ocrReview=page.getByRole('region',{name:'OCR 보정 갱신 검토'});
+    await ocrReview.getByRole('button',{name:new RegExp('문단 '+ocrBlockId+' · 근거 보정 1 → 최근 보정 2')}).waitFor();
+    await page.getByLabel('검토 메모').fill('최근 보정을 대조하고 기한 미정 상태로 기존 근거를 보관함');
+    assert.equal(await page.getByRole('button',{name:'승인',exact:true}).isDisabled(),true);
+    await page.getByLabel('최신 OCR 보정과 저장된 근거를 대조했습니다.').check();
+    await page.getByRole('button',{name:'승인',exact:true}).click();
+    await page.locator('.history').getByText(new RegExp('OCR 최신 보정 대조 · 문단 '+ocrBlockId+'.*보정 2')).waitFor();
+    assert.equal(await ocrReview.count(),0);
+    await editor.fill(known.replace('120,000','125,000').replace('2030-02-03','2030-02-13'));
+    await page.getByLabel('원본 대조 사유').fill('승인 이후 보정 갱신 검토 흐름');
+    await page.getByRole('button',{name:'보정 저장',exact:true}).click();
+    await ocrReview.getByRole('button',{name:new RegExp('문단 '+ocrBlockId+' · 근거 보정 1 → 최근 보정 3')}).waitFor();
+    assert.equal(await page.getByLabel('최신 OCR 보정과 저장된 근거를 대조했습니다.').isChecked(),false);
+    await page.getByLabel('검토 메모').fill('추가 보정 대조와 기한 미정 근거 보존');
+    await page.getByLabel('최신 OCR 보정과 저장된 근거를 대조했습니다.').check();
+    if(process.env.TEST_OCR_REVIEW_SCREENSHOT) await ocrReview.screenshot({path:process.env.TEST_OCR_REVIEW_SCREENSHOT});
+    await page.getByRole('button',{name:'승인',exact:true}).click();
+    await page.locator('.history').getByText(new RegExp('OCR 최신 보정 대조 · 문단 '+ocrBlockId+'.*보정 3')).waitFor();
+    assert.equal(await ocrReview.count(),0);
     console.log('PASS: Korean OCR and separate correction history.');
+    console.log('PASS: versioned review of later OCR corrections without replacing pinned evidence.');
   }
   if(process.env.TEST_REAL_ANALYSIS==='1') {
     await page.getByRole('button',{name:'계약',exact:true}).click();

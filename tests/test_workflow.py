@@ -929,6 +929,112 @@ class WorkflowTests(unittest.TestCase):
         later = self.upload_version("without-correction.txt", (raw + "\n별도 버전 자료").encode())
         self.assertEqual(self.post(f"/versions/{later}/ask", {"text": "접수증 교부 날짜는?"}).json()["refs"], [])
 
+    def approved_synthetic_ocr_item(self):
+        version, raw = self.synthetic_ocr_search_version()
+        payload = {"party": "구매자", "assignee": "owner", "action": "시료 인도",
+                   "rule": {"kind": "fixed", "date": "2076-01-12"}, "refs": [{"id": 1, "quote": raw}]}
+        created = self.post(f"/versions/{version}/obligations", payload)
+        created.raise_for_status()
+        approved = self.post(f"/obligations/{created.json()['id']}/review", {
+            "state": "approved", "revision": 1, "note": "원본 PDF 숫자 대조", "confirm_ocr_numbers": True})
+        approved.raise_for_status()
+        return version, raw, approved.json(), payload
+
+    def test_later_ocr_correction_requeues_approved_evidence_until_versioned_review(self):
+        version, raw, item, _ = self.approved_synthetic_ocr_item()
+        self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
+        path = f"/obligations/{item['id']}/review"
+        corrections = f"/versions/{version}/ocr/1/corrections"
+        self.post(corrections, {"text": raw.replace("01-12", "01-21"), "reason": "날짜 재대조"}).raise_for_status()
+        current = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]["obligations"][0]
+        self.assertEqual(current["ocr_review_versions"], {"1": 1})
+        self.assertEqual(current["ocr_updates"], [{"id": 1, "cited_correction_ids": [0], "latest_correction_id": 1}])
+        queue = self.client.get("/api/review-queue", headers=self.owner).json()
+        self.assertEqual([(entry["id"], entry["state"], entry["review_types"]) for entry in queue], [(item["id"], "approved", ["ocr"])])
+        self.assertIn("근거 이후 OCR 보정 갱신 · 문단 1", queue[0]["reasons"])
+        self.assertEqual(self.client.get("/api/review-queue", headers=self.other).json(), [])
+        request = {"state": "approved", "revision": item["revision"], "note": "최근 보정과 대조한 뒤 기존 근거 유지",
+                   "confirm_ocr_numbers": True}
+        self.assertEqual(self.post(path, request).status_code, 409)
+        reviewed = self.post(path, {**request, "ocr_review_versions": {"1": 1}})
+        reviewed.raise_for_status()
+        self.assertEqual(reviewed.json()["history"][-1]["ocr_review_versions"], {"1": 1})
+        self.assertEqual(reviewed.json()["history"][-1]["ocr_review_details"], current["ocr_updates"])
+        retry = self.post(path, {**request, "ocr_review_versions": {"1": 1}})
+        self.assertEqual(retry.json()["revision"], reviewed.json()["revision"])
+        self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
+        self.assertEqual(self.client.get("/api/agenda", headers=self.owner).json()[0]["date"], "2076-01-12")
+        self.post(corrections, {"text": raw.replace("2076-01-12", "2076-02-02"), "reason": "추가 대조", "previous_id": 1}).raise_for_status()
+        self.assertEqual(self.post(path, {**request, "ocr_review_versions": {"1": 1}}).status_code, 409)
+        request.update(revision=reviewed.json()["revision"], note="두 번째 보정 대조")
+        self.assertEqual(self.post(path, {**request, "ocr_review_versions": {"1": 1}}).status_code, 409)
+        self.post(path, {**request, "ocr_review_versions": {"1": 2}}).raise_for_status()
+        self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
+
+    def test_using_latest_ocr_evidence_changes_schedule_only_after_approval(self):
+        version, raw, item, payload = self.approved_synthetic_ocr_item()
+        corrected = raw.replace("01-12", "01-21")
+        self.post(f"/versions/{version}/ocr/1/corrections", {"text": corrected, "reason": "날짜 대조"}).raise_for_status()
+        edit = self.client.put(f"/api/obligations/{item['id']}", headers=self.owner, json={
+            **payload, "revision": item["revision"], "rule": {"kind": "fixed", "date": "2076-01-21"},
+            "refs": [{"id": 1, "quote": corrected, "correction_id": 1}]})
+        edit.raise_for_status()
+        current = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]["obligations"][0]
+        self.assertEqual(current["ocr_updates"], [])
+        self.assertEqual(self.client.get("/api/agenda", headers=self.owner).json()[0]["date"], "2076-01-12")
+        approved = self.post(f"/obligations/{item['id']}/review", {"state": "approved", "revision": edit.json()["revision"],
+            "note": "최신 보정 근거와 기한 대조", "confirm_ocr_numbers": True})
+        approved.raise_for_status()
+        self.assertEqual(self.client.get("/api/agenda", headers=self.owner).json()[0]["date"], "2076-01-21")
+
+    def test_ocr_review_versions_are_scoped_and_completed_work_is_preserved(self):
+        version, raw, item, _ = self.approved_synthetic_ocr_item()
+        other_version = self.upload_version("another-ocr-version.txt", (raw + "\n다른 버전").encode())
+        with transaction(self.engine) as connection:
+            blocks = [{"id": 1, "text": raw, "page": 1, "box": None, "source": "ocr", "engine": "test", "language": "kor"}]
+            connection.execute(versions.update().where(versions.c.id == other_version).values(state="parsed_ocr", blocks=blocks))
+        self.post(f"/versions/{other_version}/ocr/1/corrections", {"text": raw.replace("01-12", "01-21"), "reason": "다른 버전 대조"}).raise_for_status()
+        review = f"/obligations/{item['id']}/review"
+        request = {"state": "approved", "revision": item["revision"], "note": "다른 버전은 적용하지 않음", "confirm_ocr_numbers": True}
+        self.assertEqual(self.post(review, {**request, "ocr_review_versions": {"1": 1}}).status_code, 409)
+        self.assertEqual(self.post(review, {**request, "ocr_review_versions": {"1": True}}).status_code, 422)
+        self.assertEqual(self.post(review, {**request, "ocr_review_versions": {"1": 0}}).status_code, 422)
+        completed = self.post(f"/obligations/{item['id']}/progress", {"state": "done", "revision": item["revision"],
+            "note": "합성 이행 완료", "evidence": "합성 증빙"})
+        completed.raise_for_status()
+        self.post(f"/versions/{version}/ocr/1/corrections", {"text": raw.replace("01-12", "01-21"), "reason": "완료 후 대조"}).raise_for_status()
+        self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
+        self.assertEqual(self.post(review, {**request, "revision": completed.json()["revision"], "ocr_review_versions": {"1": 1}}).status_code, 409)
+
+    def test_reviewing_a_second_ocr_block_keeps_previous_acknowledgments(self):
+        raw = "구매자는 2076-01-12까지 시료를 인도한다."
+        second = "구매자는 2076-04-04까지 비용 장부를 제출한다."
+        version = self.upload_version("two-ocr-blocks.txt", (raw + "\n" + second).encode())
+        with transaction(self.engine) as connection:
+            blocks = [{"id": index, "text": text, "page": 1, "box": None, "source": "ocr", "engine": "test", "language": "kor"}
+                      for index, text in enumerate((raw, second), 1)]
+            connection.execute(versions.update().where(versions.c.id == version).values(state="parsed_ocr", blocks=blocks))
+        created = self.post(f"/versions/{version}/obligations", {"party": "구매자", "assignee": "owner", "action": "시료 인도",
+            "rule": {"kind": "fixed", "date": "2076-01-12"}, "refs": [{"id": 1, "quote": raw}, {"id": 2, "quote": second}]})
+        created.raise_for_status()
+        path = f"/obligations/{created.json()['id']}/review"
+        request = {"state": "approved", "revision": 1, "note": "원본 대조", "confirm_ocr_numbers": True}
+        first = self.post(path, request)
+        first.raise_for_status()
+        self.post(f"/versions/{version}/ocr/1/corrections", {"text": raw.replace("01-12", "01-21"), "reason": "첫 문단 대조"}).raise_for_status()
+        request.update(revision=first.json()["revision"], ocr_review_versions={"1": 1})
+        reviewed = self.post(path, request)
+        reviewed.raise_for_status()
+        self.post(f"/versions/{version}/ocr/2/corrections", {"text": second.replace("04-04", "04-14"), "reason": "둘째 문단 대조"}).raise_for_status()
+        current = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]["obligations"][0]
+        self.assertEqual([entry["id"] for entry in current["ocr_updates"]], [2])
+        self.assertEqual(current["ocr_review_versions"], {"1": 1, "2": 1})
+        request.update(revision=reviewed.json()["revision"], ocr_review_versions={"2": 1})
+        self.assertEqual(self.post(path, request).status_code, 409)
+        request["ocr_review_versions"] = {"1": 1, "2": 1}
+        self.post(path, request).raise_for_status()
+        self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
+
     def test_model_search_refreshes_ocr_vectors_and_preserves_raw_analysis(self):
         from qdrant_client import QdrantClient
         version, raw = self.synthetic_ocr_search_version()

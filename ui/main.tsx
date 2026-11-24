@@ -8,10 +8,11 @@ type Summary = {id:number; info:Info; pending:number; next_due:string|null};
 type Correction = {id:number; text:string; reason:string; by:string; at:string};
 type Block = {id:number; page:number|null; text:string; box:number[]|null; source?:string; correction_id?:number; corrections?:Correction[]};
 type ClauseCandidate = {id:number; page:number|null; reason:string};
+type OcrUpdate = {id:number; cited_correction_ids:number[]; latest_correction_id:number};
 type Ref = {id:number; quote:string; page?:number|null; start?:number; correction_id?:number;source?:string};
 type Rule = {kind:string; date?:string; local_time?:string; time_zone?:string; event?:string; event_policy?:string; event_options?:string[]; days?:number; inclusive?:boolean; unit?:string; adjust?:string; start?:string; count?:number; short_month?:string};
 type Draft = {party:string; beneficiary:string; action:string; condition:string; condition_confirmed?:boolean; exception:string; exception_status?:'unreviewed'|'not_applicable'|'applies'; target:string; deadline_text:string; assignee:string; reason:string; rule:Rule; events:Record<string,string>; holidays:string[]; calendar_id?:number|null; refs:Ref[]; previous_id:number|null; source?:string};
-type Item = {id:number; revision:number; state:string; progress:string; data:Draft; qualifier_reasons?:string[]; clause_candidates?:ClauseCandidate[]; schedule:{dates?:string[]; kind?:string; occurrences?:Record<string,string>; local_time?:string|null; schedule_status?:string; source_time?:{date:string; time:string; zone:string}; explanation?:string; calendar?:{version:string}}; history:{at:string; by:string; action:string; note:string; evidence:string; occurrence?:string; attachment?:{id:number; filename:string}; schedule_before?:string[]; schedule_proposed?:string[]; clause_qualifiers_checked?:boolean; unlinked_clause_candidates?:number[]; unlinked_clause_candidate_details?:ClauseCandidate[]}[]};
+type Item = {id:number; revision:number; state:string; progress:string; data:Draft; qualifier_reasons?:string[]; clause_candidates?:ClauseCandidate[]; ocr_updates?:OcrUpdate[]; ocr_review_versions?:Record<string,number>; schedule:{dates?:string[]; kind?:string; occurrences?:Record<string,string>; local_time?:string|null; schedule_status?:string; source_time?:{date:string; time:string; zone:string}; explanation?:string; calendar?:{version:string}}; history:{at:string; by:string; action:string; note:string; evidence:string; occurrence?:string; attachment?:{id:number; filename:string}; schedule_before?:string[]; schedule_proposed?:string[]; clause_qualifiers_checked?:boolean; unlinked_clause_candidates?:number[]; unlinked_clause_candidate_details?:ClauseCandidate[]; ocr_review_details?:OcrUpdate[]}[]};
 type Version = {id:number; number:number; filename:string; state:string; blocks:Block[]; obligations:Item[]; job:{state:string; details:{error?:string; issue_count?:number; retry_batches?:number; recovered_batches?:number; issues?:{blocks:number[];stage:string}[]}}|null};
 type Contract = Summary & {versions:Version[]};
 type Entry = {id:number; title:string; action:string; assignee:string; status:string; date:string|null; local_time:string|null; explanation:string; progress:string; version:number; contract_id:number; version_id:number};
@@ -74,11 +75,13 @@ function App() {
   const [occurrence,setOccurrence]=useState('');
   const [replacePrevious,setReplacePrevious]=useState(false);
   const [verifiedOcrNumbers,setVerifiedOcrNumbers]=useState(false);
+  const [verifiedOcrUpdates,setVerifiedOcrUpdates]=useState(false);
   const [verifiedQualifiers,setVerifiedQualifiers]=useState(false);
   const [name,setName]=useState('');
   const [password,setPassword]=useState('');
   const version=contract?.versions.find(v=>v.id===selected);
   const clauseCandidates=item?.clause_candidates??[];
+  const ocrUpdates=item?.ocr_updates??[];
   const focusedBlock=version?.blocks.find(block=>block.id===highlight);
   const staleAnswer=answer?.refs?.some(ref=>{
     const block=version?.blocks.find(entry=>entry.id===ref.id);
@@ -120,7 +123,7 @@ function App() {
     if(!value) draftRequest.current='';
     const dates=recurrence(value);
     const day=requested&&dates.includes(requested)?requested:dates.find(d=>value?.schedule.occurrences?.[d]!=='done')??dates[0]??'';
-    setOccurrence(day);setReplacePrevious(false);setVerifiedOcrNumbers(false);setVerifiedQualifiers(false);
+    setOccurrence(day);setReplacePrevious(false);setVerifiedOcrNumbers(false);setVerifiedOcrUpdates(false);setVerifiedQualifiers(false);
     setProgress(initialProgress(value?.schedule.occurrences?.[day]??value?.progress));
     const first=value?.data.refs[0];
     if(first) jump(first.id); else setHighlight(null);
@@ -286,13 +289,13 @@ function App() {
               });
             }}
             saveCorrection={canReview?async(text,reason,previous)=>act(async()=>{
-              const record=await api<Correction>('/versions/'+version.id+'/ocr/'+b.id+'/corrections',
+              await api<Correction>('/versions/'+version.id+'/ocr/'+b.id+'/corrections',
                 write('POST',{text,reason,previous_id:previous}));
-              setContract(current=>current?{...current,versions:current.versions.map(v=>v.id!==version.id?v:{
-                ...v,blocks:v.blocks.map(block=>block.id!==b.id?block:{
-                  ...block,corrections:[...(block.corrections??[]).filter(entry=>entry.id!==record.id),record]
-                })
-              })}:null);
+              const refreshed=await api<Contract>('/contracts/'+contract.id);
+              setContract(current=>current?.id===refreshed.id?refreshed:current);
+              setItem(current=>current&&current.id===item?.id?
+                refreshed.versions.flatMap(v=>v.obligations).find(entry=>entry.id===current.id)??current:current);
+              setVerifiedOcrUpdates(false);setVerifiedOcrNumbers(false);setVerifiedQualifiers(false);
             },'OCR 보정 이력을 저장했습니다.'):undefined}
           />)}</div>
           {focusedBlock?.box&&(focusedBlock.source==='ocr'
@@ -396,13 +399,18 @@ function App() {
             {item.schedule.explanation&&<p>{item.schedule.dates?.join(', ')||(item.schedule.schedule_status==='exception_applies'?'예외로 일정 제외':'기한 미정')}{item.schedule.local_time&&' '+item.schedule.local_time+' 서울'} · {item.schedule.explanation} · {item.schedule.calendar?.version}</p>}
             {item.schedule.source_time&&item.schedule.source_time.zone!=='Asia/Seoul'&&<p>원문 시각 {item.schedule.source_time.date} {item.schedule.source_time.time} · {item.schedule.source_time.zone}</p>}</div>
           {canReview&&!archived&&(item.progress!=='done'||item.schedule.dates)&&<section className="actions"><Field label="검토 메모" value={note} set={setNote}/>
-            {(item.state!=='approved'||replacePrevious)&&!!item.qualifier_reasons?.length&&<div>
+            {!!ocrUpdates.length&&<section aria-label="OCR 보정 갱신 검토">
+              <p className="alert">최근 OCR 보정과 저장된 근거가 다릅니다. 원문을 대조해 근거와 기한을 정리하거나, 기존 근거를 유지하는 사유를 검토 메모에 남기세요.</p>
+              {ocrUpdates.map(update=><button key={update.id} type="button" onClick={()=>jump(update.id)}>문단 {update.id} · 근거 {update.cited_correction_ids.map(id=>id?'보정 '+id:'인식본').join(', ')} → 최근 보정 {update.latest_correction_id}</button>)}
+              <label className="check"><input type="checkbox" checked={verifiedOcrUpdates} onChange={e=>setVerifiedOcrUpdates(e.target.checked)}/>최신 OCR 보정과 저장된 근거를 대조했습니다.</label>
+            </section>}
+            {(item.state!=='approved'||replacePrevious||!!ocrUpdates.length)&&!!item.qualifier_reasons?.length&&<div>
               <p className="notice">{item.qualifier_reasons.join(' · ')}</p>
               <label className="check"><input type="checkbox" checked={verifiedQualifiers}
                 onChange={e=>setVerifiedQualifiers(e.target.checked)}/>인용 원문에서 조건·예외의 적용 여부를 확인했습니다.</label>
               {!!clauseCandidates.length&&<small>근거에 추가하지 않은 후보가 있으면 검토 메모에 적용 여부를 남기세요.</small>}
             </div>}
-            {(item.state!=='approved'||replacePrevious)&&item.data.rule.kind!=='unknown'
+            {(item.state!=='approved'||replacePrevious||!!ocrUpdates.length)&&item.data.rule.kind!=='unknown'
                 &&item.data.refs.some(ref=>ref.source==='ocr'||ref.source==='ocr_corrected')&&
               <label className="check"><input type="checkbox" checked={verifiedOcrNumbers}
                 onChange={e=>setVerifiedOcrNumbers(e.target.checked)}/>원본 PDF에서 OCR 인식 날짜와 숫자를 확인했습니다.</label>}
@@ -410,11 +418,12 @@ function App() {
               onChange={e=>setReplacePrevious(e.target.checked)}/>승인 시 이전 의무 «{prior.data.action}»의 일정을 대체합니다.</label>}
             <div className="buttons">{['review','approved','rejected','retired'].filter(s=>{
               if(s==='retired') return !!item.schedule.dates;
-              return item.progress!=='done'&&(s!==item.state||s==='approved'&&replacePrevious);
-            }).map(s=><button key={s} disabled={!note.trim()||s==='approved'&&(unsaved||!!item.qualifier_reasons?.length&&!verifiedQualifiers)} onClick={()=>act(async()=>{
+              return item.progress!=='done'&&(s!==item.state||s==='approved'&&(replacePrevious||!!ocrUpdates.length));
+            }).map(s=><button key={s} disabled={!note.trim()||s==='approved'&&(unsaved||!!item.qualifier_reasons?.length&&!verifiedQualifiers||!!ocrUpdates.length&&!verifiedOcrUpdates)} onClick={()=>act(async()=>{
               await api('/obligations/'+item.id+'/review',write('POST',{revision:item.revision,state:s,note,
                 replace_previous:s==='approved'&&replacePrevious,confirm_ocr_numbers:s==='approved'&&verifiedOcrNumbers,
-                confirm_clause_qualifiers:s==='approved'&&verifiedQualifiers}));await refresh();await load(contract.id,version.id,item.id);
+                confirm_clause_qualifiers:s==='approved'&&verifiedQualifiers,
+                ocr_review_versions:s==='approved'&&verifiedOcrUpdates?item.ocr_review_versions??{}:{}}));await refresh();await load(contract.id,version.id,item.id);
             },'검토 상태를 저장했습니다.')}>{states[s]}</button>)}</div>
             {unsaved&&<p className="notice">수정한 의무를 저장한 뒤 승인할 수 있습니다.</p>}</section>}
           {item.state==='approved'&&canRecord&&<form className="actions" onSubmit={e=>{e.preventDefault();
@@ -441,6 +450,7 @@ function App() {
           </form>}
           <h3>변경 이력</h3><ul className="history">{item.history.map((h,i)=><li key={i}>{new Date(h.at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · {h.by} · {states[h.action]??h.action}{h.occurrence&&' · '+h.occurrence}{h.note&&' · '+h.note}{h.evidence&&' · 증빙 '+h.evidence}{h.clause_qualifiers_checked&&' · 조건·예외 원문 확인'}{h.unlinked_clause_candidates?.length&&' · 근거에 연결하지 않은 후보 문단 '+h.unlinked_clause_candidates.join(', ')}
             {h.unlinked_clause_candidate_details?.map(candidate=><p className="muted" key={candidate.id}>문단 {candidate.id} · {candidate.reason}</p>)}
+            {h.ocr_review_details?.map(update=><p className="muted" key={'ocr-'+update.id}>OCR 최신 보정 대조 · 문단 {update.id} · 근거 {update.cited_correction_ids.map(id=>id?'보정 '+id:'인식본').join(', ')} → 보정 {update.latest_correction_id}</p>)}
             {h.attachment&&<button onClick={()=>act(()=>download('/obligations/'+item.id+'/evidence/'+h.attachment!.id,h.attachment!.filename))}>{h.attachment.filename} 받기</button>}
             {h.schedule_before&&h.schedule_proposed&&(' · 변경 전 '+(h.schedule_before.join(', ')||'미정')+' → 변경안 '+(h.schedule_proposed.join(', ')||'미정'))}</li>)}</ul></>}
         </section></div>

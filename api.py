@@ -12,7 +12,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, StrictInt, ValidationError, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -21,6 +21,7 @@ from clause_links import ClauseLinks, QUALIFIER_MARKER
 from deadlines import ZONES, calculate, contains_date, resolve_time
 from documents import MAX_BYTES, citations, parse
 from http_limits import RequestLimit
+from ocr_reviews import review_context as ocr_review_context
 from security import identity, login, password_hash, require_contract, require_role, scope
 from store import access, calendars, configure, contracts, evidence_files, jobs, now, obligations, transaction, users, versions
 
@@ -91,6 +92,14 @@ class Transition(BaseModel):
     replace_previous: bool = False
     confirm_ocr_numbers: bool = False
     confirm_clause_qualifiers: bool = False
+    ocr_review_versions: dict[int, StrictInt] = Field(default_factory=dict, max_length=30)
+
+    @field_validator("ocr_review_versions")
+    @classmethod
+    def positive_ocr_versions(cls, value):
+        if any(identifier <= 0 or revision <= 0 for identifier, revision in value.items()):
+            raise ValueError("OCR 문단과 보정 번호는 양수여야 합니다.")
+        return value
 
 
 def qualifier_reasons(data, links, candidates):
@@ -114,8 +123,10 @@ def qualifier_reasons(data, links, candidates):
 
 def summarize_obligation(item, links):
     candidates = links.candidates(item["data"]["refs"])
+    ocr_updates, ocr_versions = ocr_review_context(item, links.blocks)
     return {**item, "qualifier_reasons": qualifier_reasons(item["data"], links, candidates),
-            "clause_candidates": candidates}
+            "clause_candidates": candidates, "ocr_updates": ocr_updates,
+            "ocr_review_versions": ocr_versions if ocr_updates else {}}
 
 class Progress(BaseModel):
     revision: int
@@ -751,6 +762,12 @@ def create_app(engine=None):
         with transaction(engine) as connection:
             user, version, row = obligation_for(connection, request, identifier)
             require_role(user, "reviewer")
+            ocr_updates, ocr_versions = ocr_review_context(row, version["blocks"])
+            requires_ocr_review = data.state == "approved" and bool(ocr_updates)
+            if data.state == "approved" and (
+                    (requires_ocr_review and data.ocr_review_versions != ocr_versions)
+                    or (data.ocr_review_versions and data.ocr_review_versions != ocr_versions)):
+                raise HTTPException(409, "최근 OCR 보정 번호와 저장된 근거를 대조하세요. 보정이 바뀌었다면 새로고침 후 다시 확인하세요.")
             former = None
             if data.replace_previous:
                 if data.state != "approved" or not row["data"].get("previous_id"):
@@ -762,12 +779,13 @@ def create_app(engine=None):
                 elif (row["data"].get("exception", "").strip()
                       and row["data"].get("exception_status", "unreviewed") == "unreviewed"):
                     raise HTTPException(409, "새 의무의 예외 적용 여부를 확인한 뒤 이전 일정을 대체하세요.")
-            if row["state"] == data.state and not former:
+            if row["state"] == data.state and not former and not requires_ocr_review:
                 prior_event = row["history"][-1]
                 same_request = (data.revision == row["revision"] - 1 and prior_event["action"] == data.state
                                 and prior_event["note"] == data.note and prior_event["by"] == user["name"]
                                 and bool(prior_event.get("previous_id")) == data.replace_previous
                                 and bool(prior_event.get("ocr_numbers_checked")) == data.confirm_ocr_numbers
+                                and {int(key): value for key, value in prior_event.get("ocr_review_versions", {}).items()} == data.ocr_review_versions
                                 and bool(prior_event.get("clause_qualifiers_checked")) == data.confirm_clause_qualifiers)
                 if data.revision == row["revision"] or same_request:
                     return row
@@ -798,6 +816,9 @@ def create_app(engine=None):
             audit = change(user, data.state, data.note)
             if data.state == "approved" and data.confirm_ocr_numbers:
                 audit["ocr_numbers_checked"] = True
+            if data.state == "approved" and data.ocr_review_versions:
+                audit["ocr_review_versions"] = data.ocr_review_versions
+                audit["ocr_review_details"] = ocr_updates
             if data.state == "approved" and data.confirm_clause_qualifiers:
                 audit["clause_qualifiers_checked"] = True
                 if qualifier_candidates:
@@ -927,10 +948,12 @@ def create_app(engine=None):
                 obligations.c.progress != "done")
             rows = [dict(row) for row in connection.execute(targets).mappings()]
             by_obligation = {}
-            pending_versions = targets.with_only_columns(obligations.c.version_id).where(
-                obligations.c.state.in_(("candidate", "review")))
-            version_links = {identifier: ClauseLinks(blocks) for identifier, blocks in connection.execute(
-                select(versions.c.id, versions.c.blocks).where(versions.c.id.in_(pending_versions)))}
+            target_versions = targets.with_only_columns(obligations.c.version_id)
+            version_blocks = {identifier: {block["id"]: block for block in blocks} for identifier, blocks in connection.execute(
+                select(versions.c.id, versions.c.blocks).where(versions.c.id.in_(target_versions)))}
+            pending_versions = {row["version_id"] for row in rows if row["state"] in ("candidate", "review")}
+            version_links = {identifier: ClauseLinks(list(blocks.values())) for identifier, blocks in version_blocks.items()
+                             if identifier in pending_versions}
             for row in rows:
                 data = row["data"]
                 if data["party"].strip() and data["rule"]["kind"] == "fixed" and data["rule"].get("date"):
@@ -968,6 +991,11 @@ def create_app(engine=None):
                 elif data.get("exception", "").strip() and data.get("exception_status", "unreviewed") == "unreviewed":
                     reasons.append("기존 승인 일정의 예외 적용 여부 확인")
                     review_types.append("qualifier")
+                ocr_updates, _ = ocr_review_context(row, version_blocks[row["version_id"]])
+                if ocr_updates:
+                    if "ocr" not in review_types:
+                        review_types.append("ocr")
+                    reasons.extend(f"근거 이후 OCR 보정 갱신 · 문단 {entry['id']}" for entry in ocr_updates)
                 if not data["party"].strip():
                     reasons.append("의무 주체 확인")
                 if not data["assignee"].strip():
