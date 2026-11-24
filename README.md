@@ -193,7 +193,7 @@ Chrome OCR 검사용 합성 PDF는 `python -m tests.browser_ocr_fixture --font '
 
 반복 안정성 검사에 `--retain-contracts 20`을 더하면 처리한 합성 계약을 20건씩 유지하며 오래된 계약을 차례로 삭제합니다. 계약 ID를 새로 발급하면서 여러 검색 컬렉션을 함께 열고 닫는 경우를 확인합니다. `--replace-previous`를 더하면 OCR 보정 확인 뒤 이전 버전 대체, 확인 이력 유지, 같은 승인 재전송도 각 주기에 확인합니다. 끝에는 남은 계약·컬렉션·분석 체크포인트 0건과 완료 회수만큼의 삭제를 검사합니다. 완료한 주기가 없으면 성공으로 기록하지 않습니다.
 
-OCR은 단일 앱 인스턴스에서 최대 2건씩 실행합니다. 같은 문서를 실행 중이면 HTTP 409, 다른 두 문서가 실행 중이면 HTTP 503을 반환합니다. 완료 뒤 새로고침하거나 다시 요청할 수 있습니다. 실패한 요청도 슬롯을 해제합니다. `python -m tests.ocr_capacity_rehearsal --font 'C:\Windows\Fonts\malgun.ttf'`는 직접 만든 합성 스캔 3개와 실제 Tesseract로 중복·초과·용량 해제 후 재시도를 확인합니다. 실제 인식 전 잠시 대기시키는 검사이며 처리량·인식 정확도 평가와 구분합니다.
+OCR은 단일 앱 인스턴스에서 최대 2건씩 실행합니다. 같은 문서를 실행 중이면 HTTP 409, 다른 두 문서가 실행 중이면 HTTP 503을 반환합니다. 완료 뒤 새로고침하거나 다시 요청할 수 있습니다. 실패한 요청도 슬롯을 해제합니다. `python -m tests.ocr_capacity_rehearsal --font 'C:\Windows\Fonts\malgun.ttf'`는 직접 만든 합성 스캔 3개와 실제 Tesseract로 중복·초과·용량 해제 후 재시도를 확인합니다. 실제 인식 전 잠시 대기시키는 검사이며 처리량·인식 정확도 평가와 구분합니다. `python -m tests.ocr_http_rehearsal --font 'C:\Windows\Fonts\malgun.ttf' --browser 'C:\Program Files\Google\Chrome\Application\chrome.exe'`는 별도 루프백 서버·Chrome에서 초과 안내와 재시도를 확인합니다. 직접 띄운 프로세스와 임시 데이터만 정리합니다.
 
 ML 가상환경의 `python -m tests.queue_model_rehearsal --model runs/models/qwen --adapter evaluation/adapter-qwen-ko-v3 --embed-model runs/models/e5`는 실제 모델을 사용해 활성 분석 8건, 초과 요청 보류, 중복 요청, 용량 해제 후 재접수를 검사합니다. ASGI API 검사이며 네트워크 처리량 시험은 아닙니다. OCR 환경을 설정한 같은 환경에서 `python -m tests.ocr_resource_rehearsal`을 실행하면 최대 100쪽의 흰색 PDF와 페이지 수·크기 거부 경계를 확인하고 메모리 표본을 남깁니다.
 
