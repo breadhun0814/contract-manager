@@ -77,7 +77,7 @@ def main():
     for name, size, angle, lines in HOLDOUT if args.suite == "holdout" else FIXTURES:
         raw = pdf_image(lines, args.font, size, angle, name)
         started = perf_counter()
-        blocks, missing = recognize(raw, [], tool)
+        blocks, missing, _ = recognize(raw, [], tool)
         measured = perf_counter() - started
         output = "\n".join(block["text"] for block in blocks)
         gold = "\n".join(lines)

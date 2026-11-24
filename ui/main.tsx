@@ -76,6 +76,7 @@ function App() {
   const [replacePrevious,setReplacePrevious]=useState(false);
   const [verifiedOcrNumbers,setVerifiedOcrNumbers]=useState(false);
   const [verifiedOcrUpdates,setVerifiedOcrUpdates]=useState(false);
+  const [ocrBlankPages,setOcrBlankPages]=useState<number[]>([]);
   const [verifiedQualifiers,setVerifiedQualifiers]=useState(false);
   const [name,setName]=useState('');
   const [password,setPassword]=useState('');
@@ -153,7 +154,7 @@ function App() {
     });
     return ()=>{current=false;};
   },[tab,account?.token]);
-  useEffect(()=>{setConsent(false);setAnswer(null);setPartialReviewed(false);setActiveAnalysis(null);},[selected]);
+  useEffect(()=>{setConsent(false);setAnswer(null);setPartialReviewed(false);setActiveAnalysis(null);setOcrBlankPages([]);},[selected]);
   useEffect(()=>{
     if(!account||!contract||!version||!isPendingAnalysis(version.job?.state)) return;
     const contractId=contract.id;
@@ -270,11 +271,13 @@ function App() {
         <section className="card"><div className="bar"><h2>계약 원문</h2><button onClick={()=>act(()=>download('/versions/'+version.id+'/original',version.filename))}>원본 받기</button></div>
           {version.state==='ocr_required'&&<><p className="alert">텍스트가 없는 페이지가 있습니다. OCR 확인이 필요합니다.</p>
             {canReview&&(settings?.ocr_ready?<button onClick={()=>act(async()=>{
-              const result=await api<{state:string;unresolved_pages:number[]}>('/versions/'+version.id+'/ocr',{method:'POST'});
+              const result=await api<{state:string;unresolved_pages:number[];blank_pages?:number[]}>('/versions/'+version.id+'/ocr',{method:'POST'});
               await load(contract.id,version.id,item?.id);
+              setOcrBlankPages(result.blank_pages??[]);
               if(result.unresolved_pages.length) throw new Error('인식되지 않은 페이지 '+result.unresolved_pages.join(', ')+'쪽을 확인하세요.');
             },'OCR 인식 문단을 저장했습니다.')}>한국어 OCR 실행</button>:<p>서버에 Tesseract 한국어 언어팩을 설정하세요.</p>)}</>}
           {version.state==='parsed_ocr'&&<p className="notice">OCR 인식 텍스트가 포함되어 있습니다. 근거를 원본 PDF와 대조하세요.</p>}
+          {!!ocrBlankPages.length&&<p className="notice">흰색 빈 페이지 {ocrBlankPages.join(', ')}쪽은 텍스트 없이 처리했습니다. 원본 PDF는 보존됩니다.</p>}
           <SourceSearch key={version.id} blocks={version.blocks} openBlock={jump}/>
           <div className="source">{version.blocks.map(b=><SourceBlock key={version.id+'-'+b.id} block={b}
             highlighted={highlight===b.id} references={draft.refs.filter(ref=>ref.id===b.id)} canReference={!!canEdit}

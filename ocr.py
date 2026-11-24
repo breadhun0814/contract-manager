@@ -54,13 +54,25 @@ def recognize(raw, source, tool):
     blocks = list(source)
     seen = {block["page"] for block in source}
     next_id = max((block["id"] for block in blocks), default=0) + 1
+    blank_pages = []
+    processed = 0
     expires = monotonic() + 180
     with pdfplumber.open(io.BytesIO(raw)) as pdf:
         missing = [page for page in pdf.pages if page.page_number not in seen]
-        for page in missing[:20]:
+        for page in missing:
+            if processed >= 20:
+                break
+            if monotonic() >= expires:
+                raise TimeoutError("OCR 처리 시간이 초과됐습니다.")
             if page.width * page.height > 2_500_000:
                 raise ValueError("OCR 페이지의 크기 한도를 넘었습니다.")
             image = page.to_image(resolution=240).original
+            # Skip only an exactly white rendering. Faint ink, marks and noise remain unresolved if OCR fails.
+            if image.convert("RGB").getextrema() == ((255, 255), (255, 255), (255, 255)):
+                seen.add(page.page_number)
+                blank_pages.append(page.page_number)
+                continue
+            processed += 1
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
             lines = []
@@ -88,4 +100,4 @@ def recognize(raw, source, tool):
         unresolved = [page.page_number for page in missing if page.page_number not in seen]
     if len(blocks) > 5000 or sum(len(block["text"]) for block in blocks) > 500_000:
         raise ValueError("OCR을 포함한 문서 텍스트 한도를 넘었습니다.")
-    return sorted(blocks, key=lambda item: (item["page"], item["id"])), unresolved
+    return sorted(blocks, key=lambda item: (item["page"], item["id"])), unresolved, blank_pages

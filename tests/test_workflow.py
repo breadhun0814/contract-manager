@@ -836,6 +836,26 @@ class WorkflowTests(unittest.TestCase):
         later = self.make_approved(version, relative)
         self.assertEqual(later["schedule"]["dates"], ["2032-03-08"])
 
+    def test_unrepresentable_seoul_time_is_rejected_before_publication(self):
+        from api import Draft, plan
+        raw = "가상 운영자는 9999-12-31 23:00 UTC까지 목록을 제출한다."
+        version = self.upload_version("date-boundary.txt", raw.encode())
+        target = {"action": "목록 제출", "refs": [{"id": 1, "quote": raw}],
+                  "rule": {"kind": "fixed", "date": "9999-12-31", "local_time": "23:00", "time_zone": "UTC"}}
+        route = f"/versions/{version}/obligations"
+        self.assertEqual(self.post(route, target).status_code, 422)
+        self.assertEqual(self.post(route + "/preview", target).status_code, 422)
+        with self.assertRaisesRegex(ValueError, "지원.*날짜 범위"):
+            plan(Draft.model_validate(target).model_dump(mode="json"))
+        current = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]
+        self.assertEqual(current["obligations"], [])
+        earlier = raw.replace("9999-12-31", "9999-12-30")
+        version = self.upload_version("valid-boundary.txt", earlier.encode())
+        valid = self.make_approved(version, {**target, "refs": [{"id": 1, "quote": earlier}],
+            "rule": {**target["rule"], "date": "9999-12-30"}})
+        self.assertEqual(valid["schedule"]["dates"], ["9999-12-31"])
+        self.assertEqual(valid["schedule"]["local_time"], "08:00")
+
     @unittest.skipUnless(os.getenv("CONTRACT_TEST_POSTGRES_URL"), "격리된 PostgreSQL 필요")
     def test_sqlite_upgrade_transfer_preserves_records(self):
         from transfer import sqlite_to_postgres
@@ -875,6 +895,50 @@ class WorkflowTests(unittest.TestCase):
                                files={"file":("new.txt",self.raw.encode())})
             self.assertEqual(created.status_code, 200, created.text)
             self.assertEqual(created.json(), {"id": 9, "version": 10})
+
+    @unittest.skipUnless(os.getenv("OCR_TEST_REAL") == "1", "한국어 Tesseract 통합 설정 필요")
+    def test_white_pages_do_not_starve_later_ocr_and_nonwhite_pages_remain_pending(self):
+        from PIL import Image, ImageDraw, ImageFont
+        from pypdf import PdfReader
+        writer = PdfWriter()
+        for _ in range(20):
+            writer.add_blank_page(300, 200)
+        image = Image.new("RGB", (1400, 900), "white")
+        font = ImageFont.truetype(os.environ["OCR_TEST_FONT"], 48)
+        ImageDraw.Draw(image).text((70, 180), "가상 운영자는 문서 27개를 제출한다.", font=font, fill="black")
+        scan = io.BytesIO()
+        image.save(scan, format="PDF", resolution=160)
+        writer.add_page(PdfReader(io.BytesIO(scan.getvalue())).pages[0])
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        raw = buffer.getvalue()
+        version = self.upload_version("twenty-blank-before-scan.pdf", raw)
+        response = self.post(f"/versions/{version}/ocr", {})
+        response.raise_for_status()
+        self.assertEqual(response.json()["state"], "parsed_ocr")
+        self.assertEqual(response.json()["blank_pages"], list(range(1, 21)))
+        current = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]
+        self.assertTrue(current["blocks"])
+        self.assertEqual({block["page"] for block in current["blocks"]}, {21})
+        self.assertEqual(self.client.get(f"/api/versions/{version}/original", headers=self.owner).content, raw)
+        # A nonwhite page with no recognized glyphs must not be silently treated as empty.
+        image = Image.new("RGB", (600, 400), (254, 254, 254))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PDF", resolution=160)
+        version = self.upload_version("faint-nonwhite.pdf", buffer.getvalue())
+        response = self.post(f"/versions/{version}/ocr", {})
+        response.raise_for_status()
+        self.assertEqual(response.json(), {"state": "ocr_required", "unresolved_pages": [1], "blank_pages": []})
+        writer = PdfWriter()
+        writer.add_blank_page(300, 200)
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        version = self.upload_version("all-white.pdf", buffer.getvalue())
+        response = self.post(f"/versions/{version}/ocr", {})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("흰색 빈 페이지", response.json()["detail"])
+        current = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]
+        self.assertEqual((current["state"], current["blocks"]), ("ocr_required", []))
 
     @unittest.skipUnless(os.getenv("OCR_TEST_REAL") == "1", "한국어 Tesseract 통합 설정 필요")
     def test_korean_tesseract_preserves_raw_and_citations(self):

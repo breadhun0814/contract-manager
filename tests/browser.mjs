@@ -193,6 +193,26 @@ try {
     console.log('PASS: Korean OCR and separate correction history.');
     console.log('PASS: versioned review of later OCR corrections without replacing pinned evidence.');
   }
+  if(process.env.TEST_OCR_MULTIPAGE_PDF) {
+    await page.getByRole('button',{name:'계약',exact:true}).click();
+    if(await page.getByRole('button',{name:'← 계약 목록'}).isVisible()) await page.getByRole('button',{name:'← 계약 목록'}).click();
+    await page.getByLabel('계약명',{exact:true}).fill('가상 다중 페이지 OCR');
+    await page.getByLabel('원문 파일').setInputFiles(process.env.TEST_OCR_MULTIPAGE_PDF);
+    await page.getByRole('button',{name:'계약 등록',exact:true}).click();
+    await page.getByRole('button',{name:'한국어 OCR 실행',exact:true}).click();
+    await page.getByText('인식되지 않은 페이지 22, 23, 24쪽을 확인하세요.',{exact:true}).waitFor({timeout:60000});
+    await page.getByRole('button',{name:'한국어 OCR 실행',exact:true}).click();
+    await page.getByText('흰색 빈 페이지 24쪽은 텍스트 없이 처리했습니다. 원본 PDF는 보존됩니다.',{exact:true}).waitFor({timeout:60000});
+    await page.getByText('OCR 인식 텍스트가 포함되어 있습니다. 근거를 원본 PDF와 대조하세요.',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'한국어 OCR 실행',exact:true}).count(),0);
+    if(process.env.TEST_OCR_MULTIPAGE_SCREENSHOT) await page.screenshot({path:process.env.TEST_OCR_MULTIPAGE_SCREENSHOT});
+    await page.locator('#block-1').getByText('Fictional digital source 2078-01-11.',{exact:true}).waitFor();
+    const downloadPending=page.waitForEvent('download');
+    await page.getByRole('button',{name:'원본 받기',exact:true}).click();
+    const download=await downloadPending;
+    assert.deepEqual(await readFile(await download.path()),await readFile(process.env.TEST_OCR_MULTIPAGE_PDF));
+    console.log('PASS: mixed 24-page OCR, first-batch remainder, second-batch completion, white blank page notice and original bytes.');
+  }
   if(process.env.TEST_REAL_ANALYSIS==='1') {
     await page.getByRole('button',{name:'계약',exact:true}).click();
     if(await page.getByRole('button',{name:'← 계약 목록'}).isVisible()) await page.getByRole('button',{name:'← 계약 목록'}).click();

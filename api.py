@@ -220,7 +220,7 @@ def checked(data, version, connection, item_id=None):
                         not cited_zones and zone != "Asia/Seoul"):
                     raise ValueError("선택한 시간대가 원문에 명시된 시간대와 일치해야 합니다.")
                 try:
-                    resolve_time(day.isoformat(), local_time, zone)
+                    resolve_time(day.isoformat(), local_time, zone).astimezone(SEOUL)
                 except OverflowError as exc:
                     raise ValueError("시각 변환 결과가 지원 날짜 범위를 벗어납니다.") from exc
     if rule.get("local_time") and (rule["kind"] != "fixed" or not rule.get("date")):
@@ -266,9 +266,12 @@ def plan(data):
     source = None
     if local_time:
         zone = rule.get("time_zone") or "Asia/Seoul"
-        utc = resolve_time(dates[0], local_time, zone)
+        try:
+            utc = resolve_time(dates[0], local_time, zone)
+            seoul = utc.astimezone(SEOUL)
+        except OverflowError as exc:
+            raise ValueError("시각 변환 결과가 지원 날짜 범위를 벗어납니다.") from exc
         source = {"date": dates[0], "time": local_time, "zone": zone, "utc": utc.isoformat()}
-        seoul = utc.astimezone(SEOUL)
         dates, local_time = [seoul.date().isoformat()], seoul.strftime("%H:%M")
     schedule_status = "published" if dates else "pending"
     if exception and exception_status == "applies":
@@ -633,9 +636,11 @@ def create_app(engine=None):
         if not tool:
             raise HTTPException(503, "서버에 Tesseract와 한국어 언어팩을 설정하세요.")
         try:
-            blocks, unresolved = recognize(version["raw"], version["blocks"], tool)
+            blocks, unresolved, blank_pages = recognize(version["raw"], version["blocks"], tool)
         except (OSError, SubprocessError) as error:
             raise HTTPException(502, "OCR 실행에 실패했습니다. 실행 경로, 언어팩 및 처리 시간 한도를 확인하세요.") from error
+        if not blocks and not unresolved:
+            raise ValueError("PDF가 흰색 빈 페이지로만 구성되어 있습니다. 읽을 내용이 있는 원본을 확인하세요.")
         with transaction(engine) as connection:
             user, current = version_for(connection, request, identifier, True)
             require_role(user, "reviewer")
@@ -646,7 +651,7 @@ def create_app(engine=None):
             state = "ocr_required" if unresolved else "parsed_ocr"
             connection.execute(versions.update().where(versions.c.id == identifier)
                                .values(blocks=blocks, state=state))
-        return {"state": state, "unresolved_pages": unresolved}
+        return {"state": state, "unresolved_pages": unresolved, "blank_pages": blank_pages}
 
     @app.get("/api/versions/{identifier}/regions/{block_id}")
     def pdf_region(identifier: int, block_id: int, request: Request):

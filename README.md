@@ -80,6 +80,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start-demo.ps1
 
 저장된 근거와 다른 OCR 보정이 생기면 **검토 대기함 → OCR 날짜·숫자**에서 미완료 의무를 다시 확인할 수 있습니다. 승인된 일정은 검토 중에도 유지됩니다. 최신 보정을 근거로 선택하고 기한을 수정해 재승인하거나, 원본과 대조한 뒤 기존 근거를 유지하는 사유를 검토 메모에 남기세요. **최신 OCR 보정과 저장된 근거를 대조했습니다.**를 확인해 승인하면 당시 보정 번호를 이력에 기록합니다. 확인 중 새 보정이 생기면 재확인해야 합니다. 완료한 의무의 이력은 보존하며, 재검토하려면 이행 상태를 다시 엽니다.
 
+완전히 흰색으로 렌더링된 페이지는 텍스트 없이 처리하고 해당 쪽을 화면에 안내합니다. 빈 페이지는 실제 OCR 20쪽 한도에 포함하지 않으며 원본 PDF에 그대로 남습니다. 비백색 픽셀이 남은 페이지를 읽지 못하면 계속 미해결로 표시합니다. 전체가 흰색 빈 페이지인 PDF는 읽을 내용이 없다고 안내합니다.
+
+다중 페이지 합성 재현은 `python -m tests.ocr_multipage_rehearsal --font 'C:\Windows\Fonts\malgun.ttf' --output runs/ocr-multipage.json`으로 실행합니다. 디지털 본문·가로/세로 스캔·회전·빈 페이지가 있는 24쪽 PDF를 만들고 두 차례 처리, 원문 보존·좌표·영역 이미지를 검사합니다. `TEST_OCR_MULTIPAGE_PDF`에 생성한 PDF의 전체 경로를 지정하면 Chrome 검사에서도 확인합니다.
+
 ## 로컬 모델 연결
 
 모델 설정 없이 합성 데모와 수동 검토, 원문 키워드 검색을 사용할 수 있습니다. Qwen 추출과 다국어 E5 임베딩을 시험하려면 Windows PowerShell에서 아래 명령을 실행합니다. 공개 모델 다운로드는 약 1.4 GB입니다. 프로젝트에 Qwen LoRA 어댑터와 평가 기록을 포함했습니다. [Qwen 모델 카드](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) · [다국어 E5 모델 카드](https://huggingface.co/intfloat/multilingual-e5-small)
