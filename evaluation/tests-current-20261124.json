@@ -1,0 +1,23 @@
+{
+  "synthetic": true,
+  "source_archive_commit": "28987896de7d0dd5adfdf802c49cddad390e6578",
+  "sqlite": {
+    "tests": 112,
+    "passed": 110,
+    "skipped": 2,
+    "real_ocr": true,
+    "fresh_venv": true
+  },
+  "postgresql": {
+    "tests": 112,
+    "passed": 112,
+    "skipped": 0,
+    "server": "postgres (PostgreSQL) 17.12",
+    "real_ocr": true,
+    "server_stopped": true
+  },
+  "postgres_runtime_and_workflow_test_match_archive_after_lf_normalization": true,
+  "unit_model_fixtures": "simulated; actual local models are verified separately",
+  "frontend_rebuilt_exact_files": 3,
+  "passed": true
+}

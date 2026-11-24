@@ -1,25 +1,11 @@
 {
   "synthetic": true,
   "real_local_models": true,
-  "synthetic_ocr_metadata": true,
-  "purpose": "Repeated lifecycle/resource stability, not extraction or enterprise-contract accuracy.",
-  "requested_cycles": 3,
-  "max_seconds": 180,
-  "threads": 4,
-  "torch": "2.9.1+cpu",
-  "device": "cpu",
-  "model": "C:\\Users\\Student\\Documents\\Codex\\2026-11-24\\github-main-handoff-md-sqlite-https\\work\\contract-manager\\runs\\models\\qwen",
-  "adapter": "evaluation\\adapter-qwen-ko-v3",
-  "embedding": "C:\\Users\\Student\\Documents\\Codex\\2026-11-24\\github-main-handoff-md-sqlite-https\\work\\contract-manager\\runs\\models\\e5",
-  "query_abstentions": 0,
-  "completed_cycles": 3,
-  "retained_contract_limit": 1,
-  "peak_live_contracts": 2,
-  "deleted_contracts": 3,
-  "source_commit": null,
-  "source_worktree_dirty": null,
+  "source_archive_commit": "28987896de7d0dd5adfdf802c49cddad390e6578",
+  "source_archive_sha256": "40177a6782d55432b57c9e0dffef8c7fa4fd0cc98cbc4377b8a78d42b2cf6018",
+  "source_git_metadata_present": false,
   "runtime_files_sha256": {
-    "api.py": "ed41e2b7a8c06b9cd61a3076e77ef19675e632629fa766177f2ac413e8f62b34",
+    "api.py": "66884941a8c2655f6eccf8610dbc302e28c9b37d4bf8eefe032dd5f236bae5d9",
     "ai_routes.py": "379b65a8d8a1a981ce2bfb92efda6886b2e86f668dc9a1d85bcc423912bbbd79",
     "modeling.py": "0aa6975db27e674c7a4ebec1d19363ce923accd000177bc62f48ce34930b26b2",
     "documents.py": "5a3ce161d02bd06b69ab1f88d0be71bf1a135c92870517c61390b3306b468332",
@@ -31,37 +17,14 @@
     "deadlines.py": "f9eb67c2cd6d6c6c6ae3c3a9f05135a9b16beb05e71e4951dac1e9cfcccacb5d",
     "calendar_export.py": "549314131b22ae566a47271baba47076e50725aef478d4e0a32d7cb48c7bfe1d",
     "security.py": "dd9f857a0be279d1278de3888eee9639f0361c2aa79788afe69a2ac7b6c1263d",
-    "sqlite_snapshot.py": "59daae25afd067c4c418bc5b1488b578652395c5fea757ae2e85e007b2359169"
+    "sqlite_snapshot.py": "714da33aae7dd77923ac2ee16583adfc1b7275e11fc5b0e7c29a6c5c97bf5553"
   },
-  "harness_sha256": "f6b683058426075171c2f289e2944abbc638a4bd30e934c66db391e8b61638f3",
-  "resources_before_models": {
-    "rss_mib": 286.73,
-    "handles": 357
-  },
-  "records": [
-    {
-      "cycle": 1,
-      "live_contracts": 1,
-      "cycle_seconds": 14.797,
-      "rss_mib": 2665.2,
-      "handles": 429
-    },
-    {
-      "cycle": 3,
-      "rss_mib": 2665.36,
-      "handles": 430
-    }
-  ],
-  "passed": true,
-  "elapsed_seconds": 32.803,
-  "stop_reason": "cycle_limit",
-  "distinct_contract_ids": 3,
-  "remaining_contracts_collections_checkpoints": 0,
-  "temporary_stores_removed": true,
-  "resources_after_cleanup": {
-    "rss_mib": 2663.21,
-    "handles": 417
-  },
-  "sampled_peak_rss_mib": 2665.36,
-  "sampled_peak_handles": 430
+  "browser_harness_sha256": "30c679aea86cccb7e36e8f61096a8e37defb4a0360dbc26a26bc6e334606b8f7",
+  "restore_harness_sha256": "5be9e9fc20404b6144c39041108952eec8c2dd878521ac01dc0a727d831e0b5e",
+  "full_chrome_with_tesseract": true,
+  "mixed_24_page_ocr": true,
+  "stopped_backup_restore_and_resume": true,
+  "temporary_servers_and_data_removed": true,
+  "purpose": "Functional synthetic integration, not enterprise accuracy or performance.",
+  "passed": true
 }
