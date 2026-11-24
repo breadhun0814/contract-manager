@@ -136,13 +136,15 @@ def ocr_languages(env):
     tool = shutil.which(env.get("OCR_TESSERACT", "tesseract"))
     if not tool:
         raise DiagnosticError("Tesseract 실행 파일이 없습니다. OCR_TESSERACT를 확인하세요.")
-    command = [tool, "--list-langs"]
-    if env.get("OCR_TESSDATA"):
-        command += ["--tessdata-dir", env["OCR_TESSDATA"]]
+    command = [str(Path(tool).resolve()), "--list-langs"]
+    directory = env.get("OCR_TESSDATA") or None
+    if directory:
+        # Some Windows builds cannot enumerate an absolute non-ASCII path.
+        command += ["--tessdata-dir", "."]
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
         result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                timeout=10, env=dict(env), **flags)
+                                timeout=10, env=dict(env), cwd=directory, **flags)
     except (OSError, subprocess.TimeoutExpired):
         raise DiagnosticError("Tesseract 언어 목록을 읽지 못했습니다. 실행 경로·권한을 확인하세요.") from None
     # The header contains a filesystem path; never include it or stderr in the report.

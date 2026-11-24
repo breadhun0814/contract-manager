@@ -27,11 +27,12 @@ GENERIC = set("""
 """.split())
 NON_DUTY = re.compile(
     r"권고|권장|선택형|예시|예에\s*불과|참고용|참고\s*자료|희망일|임의로|자유롭게|(?:할|해도)\s*수\s*있|"
-    r"해도\s*된|명기되지|명시되지|지정되지|정해지지|확정되지|다루지\s*않|면제|우선\s*순위를?\s*정하지")
+    r"해도\s*된|명기되지|명시되지|지정되지|정해지지|확정되지|다루지\s*않|하지\s*않|할\s*필요가\s*없|면제|우선\s*순위를?\s*정하지")
 DUTY = re.compile(r"기한|시한|마감|까지|이내|즉시|\d\s*일\s*안|해야\s*한|하여야|책임|의무|제출한|발송한|통지한|보관한")
 _ACTOR_NAME = (
     r"(?<![A-Za-z0-9가-힣])(?P<actor>"
     r"[가-힣]{1,12}[ \t]+(?:담당자|책임자|관리자)|"
+    r"[가-힣]{2,12}[ \t]+[가-힣]{2,12}(?:협의회|위원회|사업소|센터|팀|실|부|반)|"
     r"[가-힣]{2,16}(?:협의회|위원회|사업소|업체|담당자|책임자|관리자|센터|팀|실|부|반)|"
     r"발주자|공급자|수급인|수탁자|위탁자|임차인|임대인|매수인|매도인|구매자|운영자|채권자|채무자|갑|을"
     r")"
@@ -45,14 +46,16 @@ _CONDITIONAL_BRANCH = re.compile(
     r"(?<![가-힣])시(?:에만|에는|에|만)?(?![가-힣])|"
     r"(?:하면|되면|한다면|된다면|않으면|없으면|있으면)(?![가-힣])"
 )
-_ACTION_ENDING = re.compile(r"(?:하여야하는|해야하는|하여야|해야|하는지|하는가|하도록|한다|하는|하며|하고|하되|할)$")
+_ACTION_ENDING = re.compile(r"(?:하여야하는|해야하는|하여야|해야|하는지|하는가|하도록|한다|하는|하며|하고|하되|하지|할)$")
 _DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split())
+ACTION_TERMS = {"반납": "반환", "송부": "발송"}
 _QUESTION_NOISE = (GENERIC - _DUTY_ACTIONS) | set("정확한 정확히 구체적인 알려줘 알려주세요 알려줄 언제까지인지 언제까지인가요".split())
 
 
 def content_words(text):
-    return [PARTICLE.sub("", _ACTION_ENDING.sub("", token))
-            for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", text.casefold())]
+    terms = [PARTICLE.sub("", _ACTION_ENDING.sub("", token))
+             for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", text.casefold())]
+    return [ACTION_TERMS.get(term, term) for term in terms]
 
 
 def duty_scope(question, actors):
@@ -61,7 +64,8 @@ def duty_scope(question, actors):
     actions = [index for index, word in enumerate(words) if word in _DUTY_ACTIONS]
     action = words[actions[-1]] if actions else None
     objects = words[:actions[-1]] if actions else words
-    target = next((word for word in reversed(objects) if word not in _DUTY_ACTIONS), None)
+    nouns = [word for word in objects if word not in _DUTY_ACTIONS]
+    target = tuple(nouns[-2:] if action else nouns[-1:])
     return set(words), action, target
 
 
@@ -69,8 +73,13 @@ def matches_duty(segment, scope):
     words, action, target = scope
     tokens = content_words(segment)
     terms = set(tokens)
-    if (len(words & terms) < min(2, len(words)) or (action and action not in terms)
-            or (target and target not in terms)):
+    if target:
+        object_text = "".join(target)
+        if not any("".join(tokens[index:index + size]) == object_text
+                   for index in range(len(tokens)) for size in range(1, len(target) + 1)):
+            return False
+        terms.update(target)
+    if len(words & terms) < min(2, len(words)) or (action and action not in terms):
         return False
     # A single date in a coordinated sentence may belong to a different duty.
     if len(terms & _DUTY_ACTIONS) > 1 and re.search(r"(?:하고|하며|하되)\s", segment):
@@ -102,58 +111,95 @@ def candidates(question, hits):
     return choices
 
 
-def guarded_candidates(question, hits):
+def guarded_candidates(question, hits, *, source_blocks=None):
+    offers, _ = guarded_evidence(question, hits, source_blocks=source_blocks)
+    return offers
+
+
+def guarded_evidence(question, hits, *, source_blocks=None):
     needs_calendar_date = bool(_CALENDAR_REQUEST.search(question))
     temporal = needs_calendar_date or bool(_TIME_QUESTION.search(question))
     words = {word for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", question.casefold())
              if len(word := PARTICLE.sub("", token)) >= 2 and word not in GENERIC}
     if not words:
-        return []
+        return [], []
     if temporal and (_EXEMPT_SUBJECT.search(question) or _CONDITIONAL_BRANCH.search(question)):
-        return []
+        return [], []
     actors = explicit_actors(question, question=True) if temporal else set()
     if len(actors) > 1:
-        return []
+        return [], []
     scope = duty_scope(question, actors) if temporal else None
     if scope and not scope[0]:
-        return []
+        return [], []
     offers = []
-    for block in hits:
+    links = None
+    retrieved_ids = {block["id"] for block in hits}
+    blocks = hits
+    if temporal and source_blocks is not None:
+        from clause_links import ClauseLinks
+        links = ClauseLinks(source_blocks)
+        blocks = [*hits, *(block for block in source_blocks if block["id"] not in retrieved_ids)]
+    deadline_blocks = {}
+    retrieved_deadlines = set()
+    for block in blocks:
         # A short date quote cannot establish which conditional branch applies.
         # Inspect the full paragraph so a later exception is not lost on sentence splitting.
         if temporal and _CONDITIONAL_BRANCH.search(block["text"]):
             continue
         for segment in ENDING.split(block["text"]):
             subjects = explicit_actors(segment) if temporal else set()
-            if (not any(word in segment.casefold() for word in words)
+            if ((not temporal and not any(word in segment.casefold() for word in words))
                     or (scope and not matches_duty(segment, scope))
                     or (temporal and (len(subjects) > 1 or (actors and actors != subjects)))
                     or (temporal and (NON_DUTY.search(segment) or not DUTY.search(segment)))):
                 continue
             span = {**block, "text": segment}
-            offers.extend(offer for offer in candidates(question, [span])
-                          if not needs_calendar_date or valid_calendar_date(offer["quote"]))
-    if temporal and len({offer["quote"] for offer in offers}) > 1:
-        # More than one plausible date is a review case, even if both quotes are authentic.
-        return []
-    return offers[:10]
+            quotes = candidates(question, [span])
+            if not quotes:
+                continue
+            if links and block["id"] in retrieved_ids:
+                conditions = [links.blocks[item["id"]] for item in links.candidates([{"id": block["id"]}])
+                              if item["kind"] == "reference" or matches_duty(links.blocks[item["id"]]["text"], scope)]
+                if conditions:
+                    return [], [block, *conditions[:3]]
+            for offer in quotes:
+                quote = offer["quote"]
+                deadline = quote
+                if temporal and re.match(r"[12]\d{3}(?:년|[-./])", quote):
+                    deadline = calendar_deadline_key(quote)
+                    if deadline is None:
+                        return [], []
+                elif needs_calendar_date:
+                    continue
+                if temporal:
+                    deadline_blocks.setdefault(deadline, block)
+                if block["id"] in retrieved_ids and (not temporal or deadline not in retrieved_deadlines):
+                    offers.append(offer)
+                    if temporal:
+                        retrieved_deadlines.add(deadline)
+    if temporal and len(deadline_blocks) > 1:
+        # A search hit may omit another plausible deadline in the same version.
+        distinct = {block["id"]: block for block in deadline_blocks.values()}
+        return [], list(distinct.values())[:4] if source_blocks is not None else []
+    return offers[:10], []
 
 
-def valid_calendar_date(quote):
-    found = re.search(_CALENDAR_DATE, quote)
+def calendar_deadline_key(quote):
+    found = re.match(_CALENDAR_DATE, quote)
     if not found:
-        return False
+        return None
     try:
-        date(*(int(part) for part in re.findall(r"\d+", found.group())))
+        day = date(*(int(part) for part in re.findall(r"\d+", found.group())))
     except ValueError:
-        return False
-    return True
+        return None
+    return day, "".join(quote[found.end():].split())
 
 
-def choose_evidence(model, question, hits, *, guarded=True):
-    offers = (guarded_candidates if guarded else candidates)(question, hits)
+def choose_evidence(model, question, hits, *, guarded=True, source_blocks=None):
+    offers, review = (guarded_evidence(question, hits, source_blocks=source_blocks) if guarded
+                      else (candidates(question, hits), []))
     if not offers:
-        return "", []
+        return "", review
     labels = ascii_uppercase[:len(offers) + 1]
     choices = {labels[0]: "근거 없음 또는 모호하여 답변 보류"}
     choices.update({label: offer for label, offer in zip(labels[1:], offers, strict=True)})

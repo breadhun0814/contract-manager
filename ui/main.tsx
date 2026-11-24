@@ -643,7 +643,13 @@ function SourceBlock({block,highlighted,references,canReference,add,saveCorrecti
     </>}
   </article>;
 }
-const numericParts = /(\d+(?:[.,:/–-]\d+)*(?:\s*(?:년|월|일|시|분|만 원|천 원|원|%))?)/g;
+const numericParts = /(\d{4}\s*년\s*\d{1,2}\s*월\s*\d{1,2}\s*일|\d+(?:[.,]\d+)*(?:\s*[억만천백십](?:\s*\d+(?:[.,]\d+)*)?){0,4}\s*원|\d+(?:[.,:/–-]\d+)*(?:\s*(?:년|월|일|시|분|%))?)/g;
+const numericLabels = {date:'날짜', amount:'금액', other:'그 외 숫자'};
+
+function numericKind(value:string):keyof typeof numericLabels {
+  if(/(?:년\d{1,2}월\d{1,2}일|^\d{4}[-./]\d{1,2}[-./]\d{1,2}$)/.test(value)) return 'date';
+  return value.endsWith('원')?'amount':'other';
+}
 
 function NumericText({text}:{text:string}) {
   return <p className="numeric-text">{text.split(numericParts).map((part,index)=>
@@ -670,11 +676,17 @@ function OcrComparison({version,block,token,references}:{
         <h4>OCR 인식 결과</h4><NumericText text={block.text}/>
         {compared.map(entry=>{
           const values=numericValues(entry.text);
-          const changed=values.length!==originalValues.length||values.some((value,index)=>value!==originalValues[index]);
+          const changes=(Object.keys(numericLabels) as (keyof typeof numericLabels)[]).flatMap(kind=>{
+            const before=originalValues.filter(value=>numericKind(value)===kind);
+            const after=values.filter(value=>numericKind(value)===kind);
+            return before.length!==after.length||before.some((value,index)=>value!==after[index])
+              ? [{kind,before,after}] : [];
+          });
           return <React.Fragment key={entry.id}>
             <h4>{entry.id===latest?.id?'최근 보정 ':'근거로 선택한 보정 '}{entry.id}</h4>
             <NumericText text={entry.text}/>
-            {changed&&<p className="notice">OCR 인식 결과와 숫자 표현이 다릅니다. PDF 원본을 확인하세요.</p>}
+            {!!changes.length&&<><p className="notice">OCR 인식 결과와 숫자 표현이 다릅니다. PDF 원본을 확인하세요.</p>
+              <ul>{changes.map(({kind,before,after})=><li key={kind}>{numericLabels[kind]} 인식값 {before.join(', ')||'없음'} → 보정값 {after.join(', ')||'없음'}</li>)}</ul></>}
           </React.Fragment>;
         })}
       </div>

@@ -297,6 +297,19 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue(result.json()["verified_answer"])
             self.assertEqual(result.json()["answer"], "2071-04-18까지")
 
+            linked = self.upload_version("adjacent-exception.txt", (
+                "제7조 (배송) 수탁자는 2087-06-11까지 고정 장치표를 송부한다.\n"
+                "다만 공급이 중단된 경우 고정 장치표를 송부하지 않는다."
+            ).encode())
+            with (patch("ai_routes.search", side_effect=lambda *args: args[3][:1]),
+                  patch.object(model, "choose", wraps=model.choose) as choose):
+                answer = self.post(f"/versions/{linked}/ask", {"text": "고정 장치표 발송 기한은?"})
+                self.assertEqual(answer.status_code, 200, answer.text)
+                self.assertFalse(answer.json()["verified_answer"])
+                self.assertEqual([ref["id"] for ref in answer.json()["refs"]], [1, 2])
+                self.assertIn("기한·조건·예외를 함께 확인", answer.json()["answer"])
+                choose.assert_not_called()
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

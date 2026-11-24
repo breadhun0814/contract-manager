@@ -140,11 +140,13 @@ try {
     assert.deepEqual(await comparison.locator('.numeric-text').last().locator('mark').allTextContents(),
       ['2030-02-03','120,000원']);
     await comparison.getByText('OCR 인식 결과와 숫자 표현이 다릅니다. PDF 원본을 확인하세요.').waitFor();
+    await comparison.getByText(/금액 인식값 .* → 보정값 120,000원/).waitFor();
     await page.getByLabel('현재 문서 버전에서 찾기').fill('120,000원');
     await page.getByRole('button',{name:'원문 찾기',exact:true}).click();
     await page.getByText('1 / 1 문단 · 문단 '+ocrBlockId,{exact:true}).waitFor();
     await page.getByLabel('질문',{exact:true}).fill('120,000원');
-    const firstLookup=page.waitForResponse(response=>response.url().endsWith('/ask')&&response.request().method()==='POST');
+    const firstLookup=page.waitForResponse(response=>response.url().endsWith('/ask')&&response.request().method()==='POST',
+      {timeout:90000});
     await page.getByRole('button',{name:'근거 조회',exact:true}).click();
     const firstLookupResponse=await firstLookup;
     const firstLookupBody=await firstLookupResponse.json();
@@ -159,7 +161,8 @@ try {
     await page.getByText('OCR 보정 이력 2건',{exact:true}).click();
     await page.getByText('조회 이후 OCR 보정이 갱신됐습니다. 다시 조회해 최신 보정을 확인하세요.').waitFor();
     await page.getByLabel('질문',{exact:true}).fill('125,000원');
-    const latestLookup=page.waitForResponse(response=>response.url().endsWith('/ask')&&response.request().method()==='POST');
+    const latestLookup=page.waitForResponse(response=>response.url().endsWith('/ask')&&response.request().method()==='POST',
+      {timeout:90000});
     await page.getByRole('button',{name:'근거 조회',exact:true}).click();
     const latestLookupResponse=await latestLookup;
     const latestLookupBody=await latestLookupResponse.json();
@@ -197,10 +200,15 @@ try {
     assert.equal(await ocrReview.count(),0);
     assert.equal(await page.getByRole('checkbox',{name:/승인 시 이전 의무/}).count(),0);
     if(process.env.TEST_OCR_CARRY_SCREENSHOT) await page.locator('.history').screenshot({path:process.env.TEST_OCR_CARRY_SCREENSHOT});
-    await editor.fill(known.replace('120,000','125,000').replace('2030-02-03','2030-02-13'));
+    await editor.fill(known.replace('120,000원','1억 2,500만 원').replace('2030-02-03','2030년 2월 13일'));
     await page.getByLabel('원본 대조 사유').fill('승인 이후 보정 갱신 검토 흐름');
     await page.getByRole('button',{name:'보정 저장',exact:true}).click();
     await ocrReview.getByRole('button',{name:new RegExp('문단 '+ocrBlockId+' · 근거 보정 1 → 최근 보정 3')}).waitFor();
+    await ocrReview.getByRole('button',{name:new RegExp('문단 '+ocrBlockId+' · 근거 보정 1 → 최근 보정 3')}).click();
+    await comparison.getByText(/날짜 인식값 .* → 보정값 2030년2월13일/).waitFor();
+    await comparison.getByText(/금액 인식값 .* → 보정값 1억2,500만원/).waitFor();
+    assert.deepEqual(await comparison.locator('.numeric-text').last().locator('mark').allTextContents(),
+      ['2030년 2월 13일','1억 2,500만 원']);
     await page.getByRole('button',{name:'← 계약 목록'}).click();
     const updatedContract=page.getByRole('button',{name:/가상 스캔 인식 시험/});
     await updatedContract.getByText('검토 대기 1건 · OCR 보정 재검토 1건 · 다음 기한 2030-02-03',{exact:true}).waitFor();
@@ -272,7 +280,7 @@ try {
     await page.getByText('모델 후보 검토를 마쳤습니다.').waitFor();
     await page.getByLabel('질문',{exact:true}).fill('목록 제출 날짜는?');
     await page.getByRole('button',{name:'근거 조회'}).click();
-    await page.locator('blockquote').getByText('2035-01-09까지').waitFor({timeout:30000});
+    await page.locator('blockquote').getByText('2035-01-09까지').waitFor({timeout:90000});
     await page.getByText('원문 인용 후보 · 적용 여부 확인 필요',{exact:true}).waitFor();
     console.log('PASS: background real-model inference, suggested deadline, durable approval, and verified RAG citation.');
   }

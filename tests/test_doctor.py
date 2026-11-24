@@ -31,6 +31,16 @@ class DoctorTests(unittest.TestCase):
         with patch("doctor.metadata.version", return_value="1.0"):
             return doctor.collect(self.root, self.env, **kwargs)
 
+    def test_ocr_lists_languages_from_inside_a_non_ascii_data_folder(self):
+        folder = str(self.root / "한국어")
+        result = subprocess.CompletedProcess([], 0, 'List of available languages in "./" (2):\neng\nkor\n')
+        with patch("doctor.shutil.which", return_value="tesseract.exe"), patch(
+                "doctor.subprocess.run", return_value=result) as run:
+            actual = doctor.ocr_languages({"OCR_TESSDATA": folder})
+        self.assertEqual(actual["required"], ["eng", "kor"])
+        self.assertEqual(run.call_args.args[0][1:], ["--list-langs", "--tessdata-dir", "."])
+        self.assertEqual(run.call_args.kwargs["cwd"], folder)
+
     def test_missing_database_and_disabled_ai_do_not_create_files_or_echo_secrets(self):
         before = sorted(file.relative_to(self.root).as_posix() for file in self.root.rglob("*"))
         report = self.collect()

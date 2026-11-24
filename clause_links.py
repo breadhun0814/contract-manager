@@ -2,7 +2,7 @@
 import re
 from collections import defaultdict
 
-from evidence import explicit_actors
+from evidence import ACTION_TERMS, explicit_actors
 
 
 QUALIFIER_MARKER = re.compile(
@@ -34,7 +34,7 @@ def topic_terms(body, actors):
     for token in re.findall(r"[가-힣A-Za-z]{2,}", body):
         term = TOPIC_ENDING.sub("", TOPIC_PARTICLE.sub("", token))
         if len(term) >= 2 and term not in TOPIC_GENERIC and not any(term in actor for actor in actors):
-            terms.add(term.casefold())
+            terms.add(ACTION_TERMS.get(term.casefold(), term.casefold()))
     return terms
 
 
@@ -143,6 +143,12 @@ class ClauseLinks:
             neighbors = {self.order[index] for index in (position - 1, position + 1)
                          if 0 <= index < len(self.order)}
             related_ids = neighbors & self.qualifiers
+            after_note = position + 2
+            if after_note < len(self.order):
+                note, following = self.order[position+1:after_note+1]
+                if self.sections[note] == source == self.sections[following] and not self.actors[note]:
+                    if following in self.qualifiers and len(self.topics[identifier] & self.topics[following]) >= 2:
+                        related_ids.add(following)
             actors = self.actors[identifier]
             if len(actors) == 1:
                 for term in self.topics[identifier]:
@@ -159,6 +165,9 @@ class ClauseLinks:
                 if related in neighbors and source == target:
                     suggestions[related] = {"kind": "adjacent",
                         "reason": f"명시적 참조 없음 · 문단 {identifier}의 인접 문단 · 조건·예외 표현"}
+                elif self.positions[related] == after_note and source == target and not other_actors:
+                    suggestions[related] = {"kind": "adjacent",
+                        "reason": f"명시적 참조 없음 · 문단 {identifier} 뒤의 공통 업무 표현 · 주체 확인 필요"}
                 elif actors and actors == other_actors and len(shared := self.topics[identifier] & self.topics[related]) >= 2:
                     suggestions[related] = {"kind": "topic", "reason":
                         "명시적 참조 없음 · 같은 당사자(" + ", ".join(sorted(actors)) + ")와 표현("

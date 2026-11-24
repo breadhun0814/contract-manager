@@ -2,7 +2,7 @@
 
 계약 의무 관리 프로젝트를 다른 컴퓨터에서 실행하고 이어서 개발하기 위한 문서입니다.
 
-2026-11-24 오후 3시 20분까지의 후속 코드를 포함한 인계입니다. 비공개 GitHub 저장소의 `main`을 복제해 이어서 작업합니다. 주요 앱 변경과 검증 기록의 기준은 `83d36ec`이며, 이후 인계 문서 정리 커밋도 포함합니다. 받은 버전은 `git log -1 --oneline`으로 확인합니다.
+이전 인계의 기준은 비공개 GitHub 저장소 `main`의 `78b09adea83c03521b3d6b5b5b6ea67160e9d058`입니다. 받은 커밋과 추가 로컬 변경은 `git log -1 --oneline`과 `git status --short`로 확인합니다. 2026-11-24 후속 변경과 검증을 이어갈 때는 이 문서 끝의 합성 개발 검사도 확인하세요.
 
 **처음에는 아래 합성 데모로 설치를 확인하고, 기존 실제 데이터를 이어갈 때는 별도로 전달받은 백업을 복원하세요.** 실제 계약·로컬 DB·백업·API 키·내려받은 Qwen/E5 기본 모델은 저장소에 없습니다. 모델은 새 컴퓨터에서 다시 내려받고, 백업과 키는 권한이 있는 별도 경로로 옮깁니다. 공개 기본 모델 다운로드에는 인터넷 연결과 약 1.4 GB가 필요합니다. 로컬 학습 어댑터는 저장소에 포함돼 있습니다.
 
@@ -97,7 +97,22 @@ $env:AI_EXTRACTION_MODE = 'spans'
 
 ## 모델과 평가
 
-최신 전체 검사는 실제 OCR을 포함해 SQLite 113건 중 111건 통과·PostgreSQL 전용 2건 건너뜀, 격리된 PostgreSQL 17.12에서 113건 모두 통과입니다. TypeScript·Vite 7.3.8 빌드와 실제 Qwen·E5·Tesseract를 함께 사용한 Chrome 검사를 통과했습니다. 승인·일정·증빙·버전·권한과 OCR 보정 재검토 전 완료 제한을 포함합니다. [검증 기록](evaluation/VERIFICATION.md)
+인계 이후 별도 Windows 복제본에서 수행한 검사와 개발 사례는 [검증 기록 첫 절](evaluation/VERIFICATION.md#2026-11-24-인계-후-로컬-검증과-합성-개발)에 있습니다. 이 절에는 두 단어 팀명, 반납·반환 및 송부·발송, 주체 없는 조건 후보, OCR 날짜·금액 차이와 한글 경로 설치 진단을 기록합니다.
+
+같은 계약 버전의 조건·예외와 복합 대상명 대조 및 한글 날짜·혼합 금액 OCR의 검증 결과는 [후속 검증](evaluation/VERIFICATION.md#2026-11-24-후속-기한-질의-검증)에 있습니다. 저장소 루트에서 위 모델 경로와 v3 어댑터를 환경 변수에 지정한 후 모델 의존성이 설치된 Python 3.12로 아래 명령을 실행합니다. 비교 스크립트에는 인계 커밋을 포함한 Git 이력이 필요합니다. 새 저장 경로를 쓰면 이전 결과를 보존할 수 있습니다.
+
+```powershell
+python evaluation/evaluate_followup_context.py --output runs/followup-context-reproduce.json
+python evaluation/check_followup_variations.py --output runs/followup-variations-reproduce.json
+```
+
+계약 분석, 승인, 보정 후 재검토, 검색, 증빙과 삭제를 합성 계약으로 반복 실행하려면 같은 모델 환경에서 아래 명령을 사용합니다. 실행 결과의 `stop_reason`, `completed_cycles`, `remaining_contracts_collections_checkpoints`와 `runtime_files_sha256`을 확인합니다.
+
+```powershell
+python -m tests.runtime_soak --model $env:AI_LOCAL_MODEL --adapter $env:AI_LOCAL_ADAPTER --embed-model $env:AI_LOCAL_EMBED_MODEL --cycles 8 --max-seconds 480 --retain-contracts 4 --replace-previous --output runs/followup-soak-reproduce.json
+```
+
+이전 인계 당시 전체 검사는 실제 OCR을 포함해 SQLite 113건 중 111건 통과·PostgreSQL 전용 2건 건너뜀, 격리된 PostgreSQL 17.12에서 113건 모두 통과였습니다. TypeScript·Vite 7.3.8 빌드와 실제 Qwen·E5·Tesseract를 함께 사용한 Chrome 검사도 포함했습니다. [검증 기록](evaluation/VERIFICATION.md)
 
 최신 앱 코드의 ZIP을 새 폴더에 풀어 설치·화면 재빌드·데모 실행을 확인했습니다. 합성 계약 13건의 원문 16개·증빙 1개 해시, 계약 상세·일정·대기함이 중지 백업·새 경로 복원 전후 같았습니다. Git 없는 ZIP 코드의 실제 모델 Chrome과 백업 복원·분석 검토 재개도 통과했습니다. 같은 Windows 컴퓨터의 별도 폴더 검사이며 물리적으로 다른 PC에서 수행한 검사는 아닙니다. [ZIP 설치·복원](evaluation/fresh-source-zip-20261124.json)
 
