@@ -212,6 +212,39 @@ try {
   await page.getByRole('button',{name:'승인',exact:true}).click();
   await page.getByText(/조건·예외 원문 확인/).waitFor();
   console.log('PASS: linked an exception from a different article and audited the approval.');
+  await page.getByRole('button',{name:'← 계약 목록'}).click();
+  await page.getByLabel('계약명',{exact:true}).fill('가상 암시 조건 검토');
+  await page.getByLabel('원문 파일').setInputFiles({name:'implicit.txt',mimeType:'text/plain',buffer:Buffer.from(
+    '제3조 (정산) 구매자는 2032-02-29까지 대금을 지급한다.\n'+
+    '제9조 (지급 보류) 구매자는 검수 미완료 시 대금 지급을 보류한다.\n'+
+    '제12조 (다른 당사자) 공급자는 검수 미완료 시 대금 지급을 보류한다.'
+  )});
+  await page.getByRole('button',{name:'계약 등록',exact:true}).click();
+  await page.locator('#block-1').getByRole('button',{name:'근거 선택',exact:true}).click();
+  await page.getByLabel('계약상 의무 주체').fill('구매자');
+  await page.getByLabel('의무 행위').fill('대금 지급 검토');
+  await page.getByRole('button',{name:'의무 저장',exact:true}).click();
+  const implicitCandidates=page.getByRole('region',{name:'연결할 조건·예외 후보'});
+  await implicitCandidates.getByText(/명시적 참조 없음.*같은 당사자/).waitFor();
+  assert.equal(await implicitCandidates.getByRole('button',{name:'문단 3 근거 추가'}).count(),0);
+  assert.equal(await page.getByLabel('조건',{exact:true}).inputValue(),'');
+  assert.equal(await page.getByRole('button',{name:'승인',exact:true}).isDisabled(),true);
+  if(process.env.TEST_CLAUSE_SCREENSHOT) await implicitCandidates.screenshot({path:process.env.TEST_CLAUSE_SCREENSHOT});
+  await page.getByLabel('검토 메모').fill('후보 적용 여부를 대조했고 이번에는 근거에 연결하지 않음');
+  await page.getByLabel('인용 원문에서 조건·예외의 적용 여부를 확인했습니다.').check();
+  await page.getByRole('button',{name:'승인',exact:true}).click();
+  await page.locator('.history').getByText(/문단 2 · 명시적 참조 없음.*같은 당사자/).waitFor();
+  await implicitCandidates.getByRole('button',{name:'문단 2 원문 보기'}).click();
+  assert.match(await page.locator('#block-2').getAttribute('class'),/highlight/);
+  await implicitCandidates.getByRole('button',{name:'문단 2 근거 추가'}).click();
+  await page.getByRole('button',{name:'의무 저장',exact:true}).click();
+  await page.getByRole('button',{name:/문단 2 · 제9조/}).waitFor();
+  assert.equal(await page.getByLabel('조건',{exact:true}).inputValue(),'');
+  await page.getByLabel('검토 메모').fill('명시적 참조 없는 지급 보류 문단을 원문과 대조함');
+  await page.getByLabel('인용 원문에서 조건·예외의 적용 여부를 확인했습니다.').check();
+  await page.getByRole('button',{name:'승인',exact:true}).click();
+  await page.getByText(/조건·예외 원문 확인/).first().waitFor();
+  console.log('PASS: reviewed an implicit condition candidate, excluded another actor, audited an unlinked candidate reason, manually linked evidence, and approved.');
   await page.getByRole('button',{name:'로그아웃',exact:true}).click();
   await page.getByLabel('계정').fill('viewer');
   await page.getByLabel('비밀번호').fill('Demo-Contract-2026!');

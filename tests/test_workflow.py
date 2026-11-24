@@ -619,6 +619,53 @@ class WorkflowTests(unittest.TestCase):
         ])
         self.assertEqual([candidate["id"] for candidate in mixed.candidates(draft["refs"])], [2])
 
+    def test_implicit_clause_candidates_require_review_and_remain_version_scoped(self):
+        payment = "제3조 (정산) 구매자는 2032-02-29까지 대금을 지급한다."
+        condition = "제9조 (지급 보류) 구매자는 검수 미완료 시 대금 지급을 보류한다."
+        unrelated = "제12조 (다른 당사자) 공급자는 검수 미완료 시 대금 지급을 보류한다."
+        version = self.upload_version("implicit.txt", "\n".join((payment, condition, unrelated)).encode())
+        payload = {**self.base, "refs": [{"id": 1, "quote": payment}]}
+        created = self.post(f"/versions/{version}/obligations", payload)
+        created.raise_for_status()
+        identifier = created.json()["id"]
+        detail_url = f"/api/contracts/{self.contract}"
+        item = self.client.get(detail_url, headers=self.owner).json()["versions"][0]["obligations"][0]
+        self.assertEqual([(entry["id"], entry["kind"]) for entry in item["clause_candidates"]], [(2, "topic")])
+        self.assertEqual([ref["id"] for ref in item["data"]["refs"]], [1])
+        self.assertEqual(item["data"]["condition"], "")
+        self.assertEqual(item["schedule"], {})
+        self.assertEqual(self.client.get(detail_url, headers=self.other).status_code, 404)
+        queued = next(entry for entry in self.client.get("/api/review-queue", headers=self.owner).json()
+                      if entry["id"] == identifier)
+        self.assertIn("명시적 참조 없는 조건·예외 후보 1건", queued["reasons"])
+        review = f"/obligations/{identifier}/review"
+        approval = {"state": "approved", "revision": 1, "note": "검수 완료 상태를 따로 확인함"}
+        self.assertEqual(self.post(review, approval).status_code, 409)
+        approved = self.post(review, {**approval, "confirm_clause_qualifiers": True})
+        approved.raise_for_status()
+        audit = approved.json()["history"][-1]
+        self.assertEqual(audit["unlinked_clause_candidates"], [2])
+        self.assertEqual(audit["unlinked_clause_candidate_details"], item["clause_candidates"])
+        self.assertEqual(approved.json()["data"]["refs"], item["data"]["refs"])
+
+        linked = self.post(f"/versions/{version}/obligations", {**payload, "action": "별도 정산 검토"})
+        linked.raise_for_status()
+        linked_id = linked.json()["id"]
+        saved = self.client.put(f"/api/obligations/{linked_id}", headers=self.owner, json={
+            **payload, "action": "별도 정산 검토", "revision": 1,
+            "refs": [*payload["refs"], {"id": 2, "quote": condition}],
+        })
+        saved.raise_for_status()
+        item = next(entry for entry in self.client.get(detail_url, headers=self.owner).json()["versions"][0]["obligations"]
+                    if entry["id"] == linked_id)
+        self.assertEqual(item["clause_candidates"], [])
+        self.assertEqual([ref["id"] for ref in item["data"]["refs"]], [1, 2])
+
+        next_version = self.upload_version("implicit-v2.txt", payment.encode())
+        self.post(f"/versions/{next_version}/obligations", payload).raise_for_status()
+        latest = self.client.get(detail_url, headers=self.owner).json()["versions"][0]["obligations"][0]
+        self.assertEqual(latest["clause_candidates"], [])
+
     def test_named_clause_references_require_an_unambiguous_title(self):
         lines = [
             "제4조 (대금 지급) 구매자는 대금을 지급한다. 「지급 보류」에 따른다.",

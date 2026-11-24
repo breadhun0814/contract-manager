@@ -11,7 +11,7 @@ type ClauseCandidate = {id:number; page:number|null; reason:string};
 type Ref = {id:number; quote:string; page?:number|null; start?:number; correction_id?:number;source?:string};
 type Rule = {kind:string; date?:string; local_time?:string; time_zone?:string; event?:string; event_policy?:string; event_options?:string[]; days?:number; inclusive?:boolean; unit?:string; adjust?:string; start?:string; count?:number; short_month?:string};
 type Draft = {party:string; beneficiary:string; action:string; condition:string; condition_confirmed?:boolean; exception:string; exception_status?:'unreviewed'|'not_applicable'|'applies'; target:string; deadline_text:string; assignee:string; reason:string; rule:Rule; events:Record<string,string>; holidays:string[]; calendar_id?:number|null; refs:Ref[]; previous_id:number|null; source?:string};
-type Item = {id:number; revision:number; state:string; progress:string; data:Draft; qualifier_reasons?:string[]; clause_candidates?:ClauseCandidate[]; schedule:{dates?:string[]; kind?:string; occurrences?:Record<string,string>; local_time?:string|null; schedule_status?:string; source_time?:{date:string; time:string; zone:string}; explanation?:string; calendar?:{version:string}}; history:{at:string; by:string; action:string; note:string; evidence:string; occurrence?:string; attachment?:{id:number; filename:string}; schedule_before?:string[]; schedule_proposed?:string[]; clause_qualifiers_checked?:boolean; unlinked_clause_candidates?:number[]}[]};
+type Item = {id:number; revision:number; state:string; progress:string; data:Draft; qualifier_reasons?:string[]; clause_candidates?:ClauseCandidate[]; schedule:{dates?:string[]; kind?:string; occurrences?:Record<string,string>; local_time?:string|null; schedule_status?:string; source_time?:{date:string; time:string; zone:string}; explanation?:string; calendar?:{version:string}}; history:{at:string; by:string; action:string; note:string; evidence:string; occurrence?:string; attachment?:{id:number; filename:string}; schedule_before?:string[]; schedule_proposed?:string[]; clause_qualifiers_checked?:boolean; unlinked_clause_candidates?:number[]; unlinked_clause_candidate_details?:ClauseCandidate[]}[]};
 type Version = {id:number; number:number; filename:string; state:string; blocks:Block[]; obligations:Item[]; job:{state:string; details:{error?:string; issue_count?:number; retry_batches?:number; recovered_batches?:number; issues?:{blocks:number[];stage:string}[]}}|null};
 type Contract = Summary & {versions:Version[]};
 type Entry = {id:number; title:string; action:string; assignee:string; status:string; date:string|null; local_time:string|null; explanation:string; progress:string; version:number; contract_id:number; version_id:number};
@@ -355,8 +355,9 @@ function App() {
             {contract.versions.some(v=>v.number<version.number)&&<label>이전 승인 의무<select value={draft.previous_id??''} onChange={e=>setDraft(d=>({...d,previous_id:e.target.value?Number(e.target.value):null}))}><option value="">연결하지 않음</option>{contract.versions.filter(v=>v.number<version.number).flatMap(v=>v.obligations.filter(o=>o.state==='approved'||o.id===item?.data.previous_id).map(o=><option key={o.id} value={o.id}>v{v.number} · {o.data.action}</option>))}</select></label>}
             {textField('확인 사유','reason')}
             </fieldset>
-            {!!clauseCandidates.length&&<section className="refs" aria-label="다른 조항의 조건·예외 후보">
-              <h3>다른 조항의 조건·예외 후보</h3>
+            {!!clauseCandidates.length&&<section className="refs" aria-label="연결할 조건·예외 후보">
+              <h3>연결할 조건·예외 후보</h3>
+              <p className="muted">원문을 대조하고 이 의무에 적용되는 문단만 근거에 추가하세요. 연결하지 않는 후보는 검토 메모에 판단을 남기세요.</p>
               {clauseCandidates.map(candidate=>{
                 const block=version.blocks.find(entry=>entry.id===candidate.id);
                 if(!block) return null;
@@ -435,6 +436,7 @@ function App() {
             <button>이행 저장</button>
           </form>}
           <h3>변경 이력</h3><ul className="history">{item.history.map((h,i)=><li key={i}>{new Date(h.at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · {h.by} · {states[h.action]??h.action}{h.occurrence&&' · '+h.occurrence}{h.note&&' · '+h.note}{h.evidence&&' · 증빙 '+h.evidence}{h.clause_qualifiers_checked&&' · 조건·예외 원문 확인'}{h.unlinked_clause_candidates?.length&&' · 근거에 연결하지 않은 후보 문단 '+h.unlinked_clause_candidates.join(', ')}
+            {h.unlinked_clause_candidate_details?.map(candidate=><p className="muted" key={candidate.id}>문단 {candidate.id} · {candidate.reason}</p>)}
             {h.attachment&&<button onClick={()=>act(()=>download('/obligations/'+item.id+'/evidence/'+h.attachment!.id,h.attachment!.filename))}>{h.attachment.filename} 받기</button>}
             {h.schedule_before&&h.schedule_proposed&&(' · 변경 전 '+(h.schedule_before.join(', ')||'미정')+' → 변경안 '+(h.schedule_proposed.join(', ')||'미정'))}</li>)}</ul></>}
         </section></div>

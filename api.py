@@ -103,8 +103,10 @@ def qualifier_reasons(data, links, candidates):
         if any(QUALIFIER_MARKER.search(text) for ref in data["refs"]
                for text in (links.blocks.get(ref["id"], {}).get("text", ""), ref["quote"])):
             reasons.append("인용 문단의 조건·예외 표현 확인")
-    if candidates:
-        reasons.append(f"다른 조항의 조건·예외 후보 {len(candidates)}건")
+    if explicit := sum(candidate.get("kind", "reference") == "reference" for candidate in candidates):
+        reasons.append(f"다른 조항의 조건·예외 후보 {explicit}건")
+    if implicit := len(candidates) - explicit:
+        reasons.append(f"명시적 참조 없는 조건·예외 후보 {implicit}건")
     if ambiguous := links.ambiguous_titles(data["refs"]):
         reasons.append("제목 중복으로 원문 대조 필요 · " + ", ".join(f"「{title}」" for title in ambiguous))
     return reasons
@@ -800,6 +802,7 @@ def create_app(engine=None):
                 audit["clause_qualifiers_checked"] = True
                 if qualifier_candidates:
                     audit["unlinked_clause_candidates"] = [candidate["id"] for candidate in qualifier_candidates]
+                    audit["unlinked_clause_candidate_details"] = qualifier_candidates
             if former:
                 audit["previous_id"] = former["id"]
                 update(connection, former, former["revision"],

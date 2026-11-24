@@ -16,7 +16,8 @@ def main():
     documents, obligations_per_document, requests = 40, 12, 5
     payment = "제1조 (지급) 구매자는 2032-02-29까지 정산서를 제출한다."
     exception = "제2조 (제외) 제1조에도 불구하고 면제 대상은 지급 절차에서 제외한다."
-    raw = "\n".join((payment, exception) + ("기타 업무 절차는 별도의 서면 통지로 확인한다.",) * 150).encode()
+    implicit = "제3조 (정산 보류) 구매자는 검수 미완료 시 정산서 제출을 보류한다."
+    raw = "\n".join((payment, exception, implicit) + ("기타 업무 절차는 별도의 서면 통지로 확인한다.",) * 150).encode()
     blocks, state = parse("synthetic.txt", raw)
     expected = documents * obligations_per_document
     with TemporaryDirectory() as directory:
@@ -59,8 +60,9 @@ def main():
                     durations.append(time.perf_counter() - started)
                     assert len(items) == expected
                     assert all(item["review_types"] == ["qualifier", "deadline"] for item in items)
+                    assert all("명시적 참조 없는 조건·예외 후보 1건" in item["reasons"] for item in items)
             print(f"PASS: {documents} documents, {expected} review entries, {requests} requests. "
-                  f"Median {statistics.median(durations):.3f}s.")
+                  f"Explicit and implicit candidates present. Median {statistics.median(durations):.3f}s.")
         finally:
             engine.dispose()
 
