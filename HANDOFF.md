@@ -2,9 +2,11 @@
 
 계약 의무 관리 프로젝트를 다른 컴퓨터에서 실행하고 이어서 개발하기 위한 문서입니다.
 
-2026-11-24 후속 작업은 로컬에만 저장했으며 GitHub에 업로드하지 않았습니다. 후속 변경을 다른 컴퓨터로 옮길 때는 함께 전달한 소스 ZIP을 사용하거나 작업 기록에 명시한 기준 커밋에 패치를 적용합니다. 저장소 복제만으로 이 로컬 후속 변경을 받지는 못합니다.
+2026-11-24 오후 3시 20분까지의 후속 코드를 포함한 인계입니다. 비공개 GitHub 저장소의 `main`을 복제해 이어서 작업합니다. 주요 앱 변경과 검증 기록의 기준은 `83d36ec`이며, 이후 인계 문서 정리 커밋도 포함합니다. 받은 버전은 `git log -1 --oneline`으로 확인합니다.
 
-소스 ZIP으로 전달받았다면 아래 GitHub 복제 단계는 생략하고, Python 3.12를 준비한 뒤 압축을 푼 `contract-manager` 폴더에서 `setup-demo.ps1`을 실행합니다. 전달된 코드의 기준 커밋과 원격 반영 여부는 함께 받은 작업 기록을 확인합니다.
+**처음에는 아래 합성 데모로 설치를 확인하고, 기존 실제 데이터를 이어갈 때는 별도로 전달받은 백업을 복원하세요.** 실제 계약·로컬 DB·백업·API 키·내려받은 Qwen/E5 기본 모델은 저장소에 없습니다. 모델은 새 컴퓨터에서 다시 내려받고, 백업과 키는 권한이 있는 별도 경로로 옮깁니다. 공개 기본 모델 다운로드에는 인터넷 연결과 약 1.4 GB가 필요합니다. 로컬 학습 어댑터는 저장소에 포함돼 있습니다.
+
+다음 Codex 작업에는 [CONTINUE_PROMPT.md](CONTINUE_PROMPT.md)를 사용합니다. 원격 업로드는 이후에도 사용자가 요청한 시점에만 합니다.
 
 ## 다른 Windows 컴퓨터에서 시작
 
@@ -12,8 +14,11 @@
 2. PowerShell에서 저장소를 복제하고 데모를 실행합니다.
 
 ```powershell
-git clone https://github.com/breadhun0814/contract-manager.git
+git clone --branch main https://github.com/breadhun0814/contract-manager.git
 Set-Location contract-manager
+git log -1 --oneline
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-demo.ps1
 ```
 
@@ -21,13 +26,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-demo.ps1
 4. 실제 로컬 AI가 필요하면 README의 **로컬 모델 연결**을 따라 Qwen과 E5를 새 컴퓨터에 내려받습니다. Windows에서 PyTorch 설치 경로가 너무 길면 같은 절의 짧은 가상환경 경로를 사용합니다. v3 LoRA 어댑터는 저장소의 `evaluation/adapter-qwen-ko-v3`에 있습니다. 한국어 OCR은 Tesseract와 `kor`·`eng` 언어 데이터를 새 컴퓨터에 설치한 뒤 경로를 설정합니다.
 5. 코드를 수정할 때는 이 폴더를 Codex 작업 폴더로 열고 [AGENTS.md](AGENTS.md), [PLAN.md](PLAN.md), 이 문서를 읽습니다. 화면을 다시 빌드할 때는 Node.js 22.12 이상과 npm을 준비하고 `setup-demo.ps1 -BuildFrontend -SetupOnly`를 실행합니다.
 
+이미 복제한 폴더는 먼저 `git status`로 미저장 변경을 확인합니다. 작업 내용이 없는 `main`에서 `git pull --ff-only origin main`으로 갱신하세요. 로컬 변경이 있으면 별도 보관하거나 개발 브랜치에 커밋한 뒤 통합하며 덮어쓰지 않습니다. ZIP을 사용하는 경우 GitHub의 최신 `main` 소스 ZIP을 풀고 위 복제 명령만 생략합니다. 기본 데모는 포함된 화면 빌드를 사용하므로 Node.js·OCR·모델 설치 없이 시작할 수 있습니다.
+
 ## 설치 사전 진단
 
-앱을 정상 종료한 뒤 실행 환경을 설정하고 `python doctor.py --check-ocr --output runs/installation-check.json`을 실행합니다. 데모는 `DATABASE_URL=sqlite:///demo.sqlite`, 복원한 앱은 아래 복원 경로를 사용합니다. 코어·ML 패키지, 화면 파일, SQLite 스키마, 모델 파일 존재, OCR 언어팩을 확인합니다. DB를 만들거나 갱신하지 않고 WAL·저널이 남아 있으면 보류합니다. `passed`와 함께 경고를 확인하세요. 실제 앱 실행·모델 추론을 대신하는 검사는 아닙니다. [상세 사용법](README.md#설치-사전-진단)
+앱을 정상 종료한 뒤 실행 환경을 설정하고 `.\.venv\Scripts\python.exe doctor.py --check-ocr --output runs/installation-check.json`을 실행합니다. 별도 ML 가상환경을 사용하면 그 Python 경로를 지정합니다. OCR을 설치하지 않은 기본 데모는 `--check-ocr`를 생략합니다. 데모는 `DATABASE_URL=sqlite:///demo.sqlite`, 복원한 앱은 아래 복원 경로를 사용합니다. 코어·ML 패키지, 화면 파일, SQLite 스키마, 모델 파일 존재, OCR 언어팩을 확인합니다. DB를 만들거나 갱신하지 않고 WAL·저널이 남아 있으면 보류합니다. `passed`와 함께 경고를 확인하세요. 기존 진단 파일은 덮어쓰지 않으므로 다시 실행할 때는 새 출력 파일명을 사용합니다. 실제 앱 실행·모델 추론을 대신하는 검사는 아닙니다. [상세 사용법](README.md#설치-사전-진단)
 
 ## 기존 계약 데이터 이어서 사용
 
-앱을 중지하고 README의 **SQLite 백업과 복원** 명령으로 만든 백업을 별도 보관 경로로 옮깁니다. PostgreSQL은 대상 서버의 백업 절차를 사용합니다. 서비스 API 키는 새 컴퓨터의 실행 환경에 따로 설정합니다.
+기존 컴퓨터에서 앱을 중지하고 README의 [SQLite 백업과 복원](README.md#sqlite-백업과-복원) 명령으로 만든 백업을 별도 보관 경로로 옮깁니다. 백업할 때 기존 앱의 `DATABASE_URL`·`AI_CHECKPOINT_PATH`·`AI_INDEX_PATH`를 사용해야 DB·분석 체크포인트·검색 인덱스가 함께 보존됩니다. 백업 ZIP에는 계약 원문·증빙·계정이 포함되므로 GitHub에 올리지 않습니다. PostgreSQL은 대상 서버의 백업 절차를 사용합니다. 서비스 API 키는 새 컴퓨터의 실행 환경에 따로 설정합니다. `.env` 파일은 자동 로드되지 않으므로 실행 셸에 환경 변수를 설정합니다.
 
 다른 Windows 컴퓨터에서 프로젝트를 복제하고 `setup-demo.ps1 -SetupOnly`를 실행한 뒤, 기존 앱이 사용하던 백업을 새 폴더에 복원합니다.
 
@@ -41,11 +48,17 @@ $env:DATABASE_URL = 'sqlite:///' + ($ContractRestored -replace '\\','/') + '/dat
 $env:AI_CHECKPOINT_PATH = Join-Path $ContractRestored 'analysis.sqlite'
 $env:AI_INDEX_PATH = Join-Path $ContractRestored 'qdrant'
 $env:ENABLE_DEMO = '0'
+$env:AI_ALLOW_OPENAI = '0'
+$env:AI_EXTRACTION_MODE = 'spans'
 & $ContractPython manage.py upgrade
 & $ContractPython -m uvicorn api:app --host 127.0.0.1 --port 8000
 ```
 
 복원한 DB의 계정으로 다시 로그인하고 원문·증빙 다운로드, 승인 일정, 검토 대기 분석 재개, 원문 검색을 확인합니다. `start-demo.ps1`은 데모 경로를 설정하므로 위 복원에는 Uvicorn 명령을 사용합니다. 모델 경로·어댑터·OCR 설정은 필요한 경우 새 컴퓨터의 값으로 지정합니다. 가상 데이터 검증은 `python -m tests.restore_rehearsal`로 재현할 수 있습니다.
+
+`restored-demo`는 존재하지 않는 새 폴더여야 합니다. 복원한 앱에서 모델 분석을 재개하려면 README의 로컬 모델 설치를 먼저 마치고, 위 Uvicorn 실행 전에 `AI_LOCAL_MODEL`·`AI_LOCAL_EMBED_MODEL`·`AI_LOCAL_ADAPTER`를 새 컴퓨터의 경로로 설정합니다. `AI_EXTRACTION_MODE=spans`, `AI_ALLOW_OPENAI=0`을 사용합니다. 셸을 새로 열면 복원 DB·체크포인트·인덱스와 모델/OCR 환경 변수를 다시 지정하세요. 로그인 세션은 이전하지 않으며 계정 비밀번호를 모르면 관리자와 복구 절차를 확인합니다.
+
+복원 확인 순서는 **계정 로그인 → 계약 건수·원문·증빙 대조 → 승인 일정·검토 대기함 대조 → 모델 분석 재개·검색**입니다. 확인이 끝나기 전에는 기존 컴퓨터의 원본과 백업을 보관합니다. `doctor.py` 진단은 앱을 종료한 뒤 실행합니다.
 
 ## 실행과 데이터
 
