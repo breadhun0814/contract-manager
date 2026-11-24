@@ -6,7 +6,7 @@ type Account = {token:string; name:string; role:string};
 type Info = {title:string; counterparty:string; start:string|null; end:string|null; assignee:string};
 type Summary = {id:number; info:Info; pending:number; next_due:string|null};
 type Correction = {id:number; text:string; reason:string; by:string; at:string};
-type Block = {id:number; page:number|null; text:string; box:number[]|null; source?:string; corrections?:Correction[]};
+type Block = {id:number; page:number|null; text:string; box:number[]|null; source?:string; correction_id?:number; corrections?:Correction[]};
 type ClauseCandidate = {id:number; page:number|null; reason:string};
 type Ref = {id:number; quote:string; page?:number|null; start?:number; correction_id?:number;source?:string};
 type Rule = {kind:string; date?:string; local_time?:string; time_zone?:string; event?:string; event_policy?:string; event_options?:string[]; days?:number; inclusive?:boolean; unit?:string; adjust?:string; start?:string; count?:number; short_month?:string};
@@ -80,6 +80,10 @@ function App() {
   const version=contract?.versions.find(v=>v.id===selected);
   const clauseCandidates=item?.clause_candidates??[];
   const focusedBlock=version?.blocks.find(block=>block.id===highlight);
+  const staleAnswer=answer?.refs?.some(ref=>{
+    const block=version?.blocks.find(entry=>entry.id===ref.id);
+    return block?.source==='ocr'&&(block.corrections?.at(-1)?.id??0)!==(ref.correction_id??0);
+  });
   const unsaved=!!item&&JSON.stringify(draft)!==JSON.stringify(item.data);
   const canReview=account?.role==='admin'||account?.role==='reviewer';
   const canRecord=canReview||(account?.role==='assignee'&&item?.data.assignee===account.name);
@@ -456,7 +460,7 @@ function App() {
               <button key={id} onClick={()=>jump(id)}>문단 {id}</button>)}</div></>}
           {canReview&&version.job?.state==='waiting'&&!!version.job.details.issue_count&&
             <label className="check"><input type="checkbox" checked={partialReviewed} onChange={e=>setPartialReviewed(e.target.checked)}/>분석이 누락된 문단을 수동으로 검토했습니다.</label>}
-          {settings?.external&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>이번 작업에 한해 OpenAI에 선택 버전 원문, 문단 위치 및 입력한 질문을 전송하는 데 동의합니다.</label>}
+          {settings?.external&&<label className="check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>이번 작업에 한해 OpenAI에 선택 버전 원문·OCR 보정, 문단 위치 및 입력한 질문을 전송하는 데 동의합니다.</label>}
           <div className="buttons">{canReview&&settings?.ready&&!['waiting','finished'].includes(version.job?.state??'')&&<button
             disabled={(settings.external&&!consent)||(isPendingAnalysis(version.job?.state)&&activeAnalysis!==false)} onClick={()=>act(async()=>{
             setConsent(false);setPartialReviewed(false);
@@ -472,10 +476,12 @@ function App() {
             <Field label="질문" value={question} set={setQuestion} required/><button>근거 조회</button></form>
           {answer&&<div className="refs">{answer.verified_answer
             ?<><small>원문 인용 후보 · 적용 여부 확인 필요</small><blockquote>{answer.answer}</blockquote></>
-            :<p>{answer.answer}</p>}{answer.refs?.map(r=><button key={r.id} onClick={()=>jump(r.id)}>문단 {r.id} · {r.text}</button>)}
+            :<p>{answer.answer}</p>}
+            {staleAnswer&&<p className="alert">조회 이후 OCR 보정이 갱신됐습니다. 다시 조회해 최신 보정을 확인하세요.</p>}
+            {answer.refs?.map(r=><button key={r.id} onClick={()=>jump(r.id)}>문단 {r.id}{r.correction_id?' · OCR 보정 '+r.correction_id:r.source==='ocr'?' · OCR 인식본 · PDF 대조 필요':''} · {r.text}</button>)}
             {answer.items?.map((i,index)=><div key={index}>
               {i.date&&i.date+' · '}{i.action}{i.reason&&' · '+i.reason}{' '}
-              {i.refs.map(r=><button key={referenceKey(r)} onClick={()=>jump(r.id)}>문단 {r.id} · {r.quote}</button>)}
+              {i.refs.map(r=><button key={referenceKey(r)} onClick={()=>jump(r.id)}>문단 {r.id}{r.correction_id&&' · OCR 보정 '+r.correction_id} · {r.quote}</button>)}
             </div>)}</div>}
         </section></div>
       </>}

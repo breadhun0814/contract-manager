@@ -121,11 +121,33 @@ def extraction_mode():
     return value
 
 
-def selected(version, limit=60, max_chars=12000):
-    blocks = version["blocks"]
+def selected(version, limit=60, max_chars=12000, *, use_corrections=False):
+    blocks = []
+    for original in version["blocks"]:
+        block = {"id": original["id"], "text": original["text"], "page": original["page"]}
+        if use_corrections:
+            block["box"] = original.get("box")
+            if original.get("source") == "ocr":
+                latest = (original.get("corrections") or [None])[-1]
+                block["source"] = "ocr_corrected" if latest else "ocr"
+                if latest:
+                    block.update(text=latest["text"], correction_id=latest["id"])
+        blocks.append(block)
     if len(blocks) > limit or sum(len(block["text"]) for block in blocks) > max_chars:
         raise HTTPException(422, f"현재 모델 작업은 문단 {limit}개와 원문 {max_chars:,}자까지 지원합니다.")
-    return [{"id": b["id"], "text": b["text"], "page": b["page"]} for b in blocks]
+    return blocks
+
+
+def content_fingerprint(blocks):
+    payload = [(block["id"], block["text"], block["page"], block.get("correction_id")) for block in blocks]
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+def source_revision(version):
+    # Original blocks and correction records are immutable through the API; only new records are appended.
+    payload = [(block["id"], block["text"], (block.get("corrections") or [{"id": 0}])[-1]["id"])
+               for block in version["blocks"]]
+    return hashlib.sha256(json.dumps((version["state"], payload), ensure_ascii=False).encode()).hexdigest()
 
 def collection(version, model):
     key = hashlib.sha256((version["sha"] + ":" +
@@ -141,16 +163,20 @@ def drop_collection(client, name):
     return client.delete_collection(name)
 
 def index(client, name, version, blocks, model):
+    fingerprint = content_fingerprint(blocks)
     if client.collection_exists(name):
         if client.count(name, exact=True).count == len(blocks):
-            return
+            points, _ = client.scroll(name, limit=1, with_payload=["source_fingerprint"], with_vectors=False)
+            if points and (points[0].payload or {}).get("source_fingerprint") == fingerprint:
+                return
         drop_collection(client, name)
     vectors = model.embed([block["text"] for block in blocks])
     client.create_collection(name, vectors_config=models.VectorParams(
         size=len(vectors[0]), distance=models.Distance.COSINE))
     client.upsert(name, points=[models.PointStruct(
         id=str(uuid5(NAMESPACE_URL, f"{name}/{block['id']}")), vector=vector,
-        payload={**block, "version": version["id"], "contract": version["contract_id"]})
+        payload={**block, "version": version["id"], "contract": version["contract_id"],
+                 "source_fingerprint": fingerprint})
         for block, vector in zip(blocks, vectors, strict=True)])
 
 def lexical_scores(blocks, question):
@@ -507,27 +533,33 @@ def register_ai(app, engine, version_for, checked, change):
                             result.append({"date": day, "action": published["action"], "refs": refs,
                                            "progress": by_date.get(day, row["progress"])})
                 return {"items": result, "answer": "승인 일정에서 조회했습니다." if result else "해당 승인 일정이 없습니다."}
+        revision = source_revision(version)
+        def confirm_source():
+            with engine.connect() as connection:
+                _, current = version_for(connection, request, identifier)
+            if source_revision(current) != revision:
+                raise HTTPException(409, "OCR 보정 또는 원문이 변경됐습니다. 다시 조회하세요.")
         options = settings()
         if not options["ready"] or (options["external"] and not data.consent):
-            hits = pick_blocks(version["blocks"], lexical_scores(version["blocks"], data.text))
+            blocks = selected(version, limit=5000, max_chars=500_000, use_corrections=True)
+            hits = pick_blocks(blocks, lexical_scores(blocks, data.text))
+            confirm_source()
             return {"answer": "검색된 원문을 검토하세요." if hits else "검색어와 일치하는 원문을 찾지 못했습니다.",
                     "refs": hits, "verified_answer": False, "mode": "keyword"}
         model = provider(data.consent)
-        blocks = selected(version, limit=400, max_chars=150_000)
+        blocks = selected(version, limit=400, max_chars=150_000, use_corrections=True)
         if not blocks or version["state"] not in PARSED:
             raise HTTPException(422, "검색 가능한 원문이 없습니다.")
         try:
             with LOCK, closing(QdrantClient(path=os.getenv("AI_INDEX_PATH", "runs/qdrant"))) as client:
-                with engine.connect() as connection:
-                    version_for(connection, request, identifier)
+                confirm_source()
                 name = collection(version, model)
                 index(client, name, version, blocks, model)
                 hits = search(client, name, version, blocks, data.text, model)
+            # Check access again before using retrieved content to generate an answer.
+            confirm_source()
             if not hits:
                 return {"answer": "확인할 원문 근거가 없습니다.", "refs": []}
-            # Check access again before using retrieved content to generate an answer.
-            with engine.connect() as connection:
-                version_for(connection, request, identifier)
             try:
                 if hasattr(model, "choose"):
                     from evidence import choose_evidence
@@ -536,8 +568,7 @@ def register_ai(app, engine, version_for, checked, change):
                     quote, refs = check_quote(model.generate(quote_prompt(data.text, hits)), hits)
             except (TypeError, ValueError, AttributeError):
                 quote, refs = "", []
-            with engine.connect() as connection:
-                version_for(connection, request, identifier)
+            confirm_source()
             if quote:
                 return {"answer": quote, "refs": refs, "verified_answer": True}
             return {"answer": "답변으로 제시할 인용을 확인하지 못했습니다. 검색 원문을 검토하세요.",

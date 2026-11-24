@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -886,6 +887,114 @@ class WorkflowTests(unittest.TestCase):
         latest = next(item for item in saved["blocks"] if item["id"] == block["id"])
         self.assertEqual(latest["text"], block["text"])
         self.assertEqual(latest["corrections"][0]["text"], amended)
+
+    def synthetic_ocr_search_version(self):
+        raw = "구매자는 2076-01-12까지 시료를 인도한다."
+        version = self.upload_version("synthetic-ocr-search.txt", raw.encode())
+        with transaction(self.engine) as connection:
+            connection.execute(versions.update().where(versions.c.id == version).values(
+                state="parsed_ocr", blocks=[{"id": 1, "text": raw, "page": 1, "box": [0, 0, 100, 20],
+                    "source": "ocr", "engine": "synthetic-test", "language": "kor"}]))
+        return version, raw
+
+    def test_keyword_ask_searches_latest_ocr_correction_with_provenance(self):
+        version, raw = self.synthetic_ocr_search_version()
+        corrections = f"/versions/{version}/ocr/1/corrections"
+        corrected = "구매자는 2076-01-21까지 접수증을 교부한다."
+        self.post(corrections, {"text": corrected, "reason": "합성 원본 대조"}).raise_for_status()
+        ask = f"/versions/{version}/ask"
+        result = self.post(ask, {"text": "접수증 교부 날짜는?"})
+        self.assertEqual(result.status_code, 200, result.text)
+        ref, = result.json()["refs"]
+        self.assertEqual((ref["text"], ref["correction_id"], ref["source"]), (corrected, 1, "ocr_corrected"))
+        self.assertFalse(result.json()["verified_answer"])
+        pinned = self.post(f"/versions/{version}/obligations", {"action": "보정 근거 검토", "refs": [{
+            "id": ref["id"], "quote": ref["text"], "correction_id": ref["correction_id"]}]})
+        pinned.raise_for_status()
+        second = corrected.replace("2076-01-21", "2076-02-02")
+        self.post(corrections, {"text": second, "reason": "추가 숫자 대조", "previous_id": 1}).raise_for_status()
+        ref, = self.post(ask, {"text": "접수증 교부 날짜는?"}).json()["refs"]
+        self.assertEqual((ref["text"], ref["correction_id"]), (second, 2))
+        saved = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]
+        obligation = next(item for item in saved["obligations"] if item["id"] == pinned.json()["id"])
+        self.assertEqual((obligation["data"]["refs"][0]["quote"], obligation["data"]["refs"][0]["correction_id"]), (corrected, 1))
+        with patch("ai_routes.settings", return_value={"provider": "OpenAI", "ready": True, "external": True}), patch(
+                "ai_routes.provider") as factory:
+            keyword = self.post(ask, {"text": "접수증 교부 날짜는?", "consent": False})
+            self.assertEqual(keyword.json()["mode"], "keyword")
+            self.assertEqual(keyword.json()["refs"][0]["correction_id"], 2)
+            factory.assert_not_called()
+        self.assertEqual(self.post(ask, {"text": "접수증 교부 날짜는?"}, self.other).status_code, 404)
+        self.assertEqual(self.client.get(f"/api/versions/{version}/original", headers=self.owner).content, raw.encode())
+        later = self.upload_version("without-correction.txt", (raw + "\n별도 버전 자료").encode())
+        self.assertEqual(self.post(f"/versions/{later}/ask", {"text": "접수증 교부 날짜는?"}).json()["refs"], [])
+
+    def test_model_search_refreshes_ocr_vectors_and_preserves_raw_analysis(self):
+        from qdrant_client import QdrantClient
+        version, raw = self.synthetic_ocr_search_version()
+        class CountingModel(SimulatedModel):
+            def __init__(self):
+                self.document_batches = []
+                self.analysis_prompt = ""
+            def embed(self, texts):
+                if texts and texts[0].startswith("구매자는"):
+                    self.document_batches.append(list(texts))
+                return super().embed(texts)
+            def choose(self, prompt, labels):
+                return "B"
+            def generate(self, prompt):
+                self.analysis_prompt = prompt
+                return '{"obligations":[]}'
+        model = CountingModel()
+        ask = f"/versions/{version}/ask"
+        corrections = f"/versions/{version}/ocr/1/corrections"
+        with patch("ai_routes.provider", return_value=model), patch("ai_routes.settings", return_value={
+                "provider": "local", "ready": True, "external": False}):
+            result = self.post(ask, {"text": "시료 인도 기한은?"})
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.json()["answer"], "2076-01-12까지")
+            self.assertEqual(result.json()["refs"][0]["source"], "ocr")
+            first = raw.replace("2076-01-12", "2076-01-21")
+            self.post(corrections, {"text": first, "reason": "합성 날짜 대조"}).raise_for_status()
+            result = self.post(ask, {"text": "시료 인도 기한은?"})
+            self.assertEqual(result.json()["answer"], "2076-01-21까지")
+            self.assertEqual(result.json()["refs"][0]["correction_id"], 1)
+            second = first.replace("2076-01-21", "2076-02-02")
+            self.post(corrections, {"text": second, "reason": "합성 재대조", "previous_id": 1}).raise_for_status()
+            self.assertEqual(self.post(ask, {"text": "시료 인도 기한은?"}).json()["answer"], "2076-02-02까지")
+            self.post(f"/versions/{version}/analyze", {}).raise_for_status()
+            self.assertIn(raw, model.analysis_prompt)
+            self.assertNotIn(second, model.analysis_prompt)
+            result = self.post(ask, {"text": "시료 인도 기한은?"})
+            self.assertEqual(result.json()["answer"], "2076-02-02까지")
+            with closing(QdrantClient(path=os.environ["AI_INDEX_PATH"])) as index:
+                name = index.get_collections().collections[0].name
+                points, _ = index.scroll(name, limit=2)
+                index.delete_payload(name, keys=["source_fingerprint"], points=[point.id for point in points])
+            self.assertEqual(self.post(ask, {"text": "시료 인도 기한은?"}).json()["answer"], "2076-02-02까지")
+        self.assertEqual(model.document_batches, [[raw], [first], [second], [raw], [second], [second]])
+        with closing(QdrantClient(path=os.environ["AI_INDEX_PATH"])) as index:
+            collections = index.get_collections().collections
+            self.assertEqual(len(collections), 1)
+            points, _ = index.scroll(collections[0].name, limit=2, with_payload=True)
+            self.assertEqual(points[0].payload["text"], second)
+            self.assertEqual(points[0].payload["correction_id"], 2)
+            self.assertTrue(points[0].payload["source_fingerprint"])
+
+    def test_ocr_correction_during_model_selection_invalidates_the_answer(self):
+        version, raw = self.synthetic_ocr_search_version()
+        owner = self
+        class UpdatingModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                owner.post(f"/versions/{version}/ocr/1/corrections", {
+                    "text": raw.replace("2076-01-12", "2076-01-21"), "reason": "동시 보정 대조",
+                }).raise_for_status()
+                return "B"
+        with patch("ai_routes.provider", return_value=UpdatingModel()), patch("ai_routes.settings", return_value={
+                "provider": "local", "ready": True, "external": False}):
+            result = self.post(f"/versions/{version}/ask", {"text": "시료 인도 기한은?"})
+        self.assertEqual(result.status_code, 409, result.text)
+        self.assertIn("보정", result.json()["detail"])
 
     def test_timed_deadline_and_reapproval(self):
         raw = "구매자는 2032-02-29 오후 3시 30분까지 목록을 제출한다."
