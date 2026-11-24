@@ -5,14 +5,14 @@ import re
 import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StrictInt, ValidationError, field_validator
+from pydantic import BaseModel, Field, StrictInt, StringConstraints, ValidationError, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -27,6 +27,7 @@ from store import access, calendars, configure, contracts, evidence_files, jobs,
 
 CALENDAR = {"version": "사용자 달력 v1", "weekend": [5, 6], "holidays": []}
 SEOUL = ZoneInfo("Asia/Seoul")
+AuditNote = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 class Credentials(BaseModel):
     name: str = Field(min_length=1, max_length=100)
@@ -88,7 +89,7 @@ class Edit(Draft):
 class Transition(BaseModel):
     revision: int
     state: Literal["review", "approved", "rejected", "retired"]
-    note: str = Field(min_length=1, max_length=2000)
+    note: AuditNote = Field(max_length=2000)
     replace_previous: bool = False
     confirm_ocr_numbers: bool = False
     confirm_clause_qualifiers: bool = False
@@ -131,7 +132,7 @@ def summarize_obligation(item, links):
 class Progress(BaseModel):
     revision: int
     state: Literal["todo", "doing", "done", "hold"]
-    note: str = Field(min_length=1, max_length=4000)
+    note: AuditNote = Field(max_length=4000)
     evidence: str = Field(default="", max_length=5000)
     occurrence: date | None = None
 

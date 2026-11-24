@@ -190,6 +190,35 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.post(f"/obligations/{identifier}/progress",{"state":"doing","revision":4,
             "note":"증빙 재확인"}).status_code,200)
 
+    def test_review_and_progress_reject_blank_audit_notes_before_mutation(self):
+        created = self.post(f"/versions/{self.version}/obligations", self.base)
+        created.raise_for_status()
+        identifier = created.json()["id"]
+        review = f"/obligations/{identifier}/review"
+        request = {"state": "approved", "revision": 1, "note": " \t\n\u00a0\u3000"}
+        self.assertEqual(self.post(review, request).status_code, 422)
+        approved = self.post(review, {**request, "note": "  원문 대조 완료  "})
+        approved.raise_for_status()
+        self.assertEqual(approved.json()["history"][-1]["note"], "원문 대조 완료")
+        retry = self.post(review, {**request, "note": "원문 대조 완료"})
+        self.assertEqual(retry.json()["revision"], approved.json()["revision"])
+        blank_progress = {"state": "done", "revision": approved.json()["revision"],
+                          "note": " \t\n\u00a0", "evidence": "합성 증빙"}
+        progress = f"/obligations/{identifier}/progress"
+        self.assertEqual(self.post(progress, blank_progress).status_code, 422)
+        attached = self.client.post(f"/api/obligations/{identifier}/progress-with-file", headers=self.owner,
+            data={"info": json.dumps(blank_progress)}, files={"file": ("fiction.txt", b"synthetic")})
+        self.assertEqual(attached.status_code, 422)
+        with self.engine.connect() as connection:
+            self.assertEqual(connection.execute(select(evidence_files.c.id)).all(), [])
+            row = connection.execute(select(obligations).where(obligations.c.id == identifier)).mappings().one()
+            self.assertEqual((row["revision"], row["progress"], len(row["history"])), (2, "todo", 2))
+        completed = self.post(progress, {**blank_progress, "note": "  합성 이행 확인  "})
+        completed.raise_for_status()
+        self.assertEqual(completed.json()["history"][-1]["note"], "합성 이행 확인")
+        retry = self.post(progress, {**blank_progress, "note": "합성 이행 확인"})
+        self.assertEqual(retry.json()["revision"], completed.json()["revision"])
+
     def test_graph_resume_search_and_access(self):
         with patch("ai_routes.provider",return_value=SimulatedModel()) as factory, patch(
                 "ai_routes.settings", return_value={"provider": "local","ready": True,"external": False}):
