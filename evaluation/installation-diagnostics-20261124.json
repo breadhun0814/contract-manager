@@ -1,8 +1,8 @@
 {
   "synthetic": true,
-  "source_archive_commit": "f3dcc524a3c9091aebc21e6ed0f5153675fdffbc",
-  "source_archive_sha256": "592ddc22549cde01c035a08d400a47eecff3bea7359c1a8f52bd00c343cabd09",
-  "doctor_sha256": "b9cbe1c89a9c781f861bd1ae940f72c8c0d7c4ce6d969801f7d350280bc2a25e",
+  "source_archive_commit": "6e7fa6bc24a6256e7ff3a491555a9faaef37313e",
+  "source_archive_sha256": "436d1e5cfd45ad514e99e5f8e74845c9cfd4c6c6bf1d860d6f73c9e31340bcb6",
+  "doctor_sha256": "5ca9dca3f8bd95304ac9c53fcaf9ae3a91c48bbd1d64e986e17ec1e3e43e8466",
   "reports": {
     "core": {
       "format": 1,
@@ -132,6 +132,9 @@
     "missing_packages_exit": 1,
     "missing_ocr_exit": 1,
     "existing_output_exit": 2,
+    "ascii_normal_exit": 0,
+    "ascii_existing_output_exit": 2,
+    "stdout_and_stderr_utf8": true,
     "postgres_credentials_not_printed": true
   },
   "model_modules_probe": {
