@@ -104,8 +104,20 @@ try {
     await page.getByRole('button',{name:'계약',exact:true}).click();
     if(await page.getByRole('button',{name:'← 계약 목록'}).isVisible()) await page.getByRole('button',{name:'← 계약 목록'}).click();
     await page.getByLabel('계약명',{exact:true}).fill('가상 스캔 인식 시험');
-    await page.getByLabel('원문 파일').setInputFiles(process.env.TEST_OCR_PDF);
+    await page.getByLabel('원문 파일').setInputFiles({name:'ocr-previous.txt',mimeType:'text/plain',
+      buffer:Buffer.from('수급인은 2030-02-03까지 100,000원을 납부한다.')});
     await page.getByRole('button',{name:'계약 등록',exact:true}).click();
+    await page.getByRole('button',{name:'근거 선택',exact:true}).click();
+    await page.getByLabel('계약상 의무 주체').fill('수급인');
+    await page.getByLabel('의무 행위').fill('가상 이전 납부');
+    await page.getByLabel('기한 유형').selectOption('fixed');
+    await page.getByLabel('고정일',{exact:true}).fill('2030-02-03');
+    await page.getByRole('button',{name:'의무 저장',exact:true}).click();
+    await page.getByLabel('검토 메모').fill('가상 이전 버전 승인');
+    await page.getByRole('button',{name:'승인',exact:true}).click();
+    await page.getByRole('heading',{name:'이행 기록'}).waitFor();
+    await page.getByLabel('새 버전 파일').setInputFiles(process.env.TEST_OCR_PDF);
+    await page.getByRole('button',{name:'버전 추가',exact:true}).click();
     await page.getByRole('button',{name:'한국어 OCR 실행',exact:true}).click();
     await page.getByText('OCR 인식 텍스트가 포함되어 있습니다. 근거를 원본 PDF와 대조하세요.').waitFor();
     const ocrArticle=page.locator('.source article').filter({hasText:'2030-02-03'}).first();
@@ -162,6 +174,7 @@ try {
     if(process.env.TEST_OCR_SCREENSHOT) await comparison.screenshot({path:process.env.TEST_OCR_SCREENSHOT});
     await page.getByLabel('계약상 의무 주체').fill('수급인');
     await page.getByLabel('의무 행위').fill('가상 OCR 근거 검토');
+    await page.getByLabel('이전 승인 의무').selectOption({label:'v1 · 가상 이전 납부'});
     await page.getByRole('button',{name:'의무 저장',exact:true}).click();
     const ocrReview=page.getByRole('region',{name:'OCR 보정 갱신 검토'});
     await ocrReview.getByRole('button',{name:new RegExp('문단 '+ocrBlockId+' · 근거 보정 1 → 최근 보정 2')}).waitFor();
@@ -171,6 +184,13 @@ try {
     await page.getByRole('button',{name:'승인',exact:true}).click();
     await page.locator('.history').getByText(new RegExp('OCR 최신 보정 대조 · 문단 '+ocrBlockId+'.*보정 2')).waitFor();
     assert.equal(await ocrReview.count(),0);
+    await page.getByRole('checkbox',{name:/승인 시 이전 의무/}).check();
+    await page.getByLabel('검토 메모').fill('OCR 확인을 유지하고 이전 버전 일정 대체');
+    await page.getByRole('button',{name:'승인',exact:true}).click();
+    await page.locator('.history').getByText('이전 OCR 보정 확인 유지 · 문단 '+ocrBlockId+' · 보정 2',{exact:true}).waitFor();
+    assert.equal(await ocrReview.count(),0);
+    assert.equal(await page.getByRole('checkbox',{name:/승인 시 이전 의무/}).count(),0);
+    if(process.env.TEST_OCR_CARRY_SCREENSHOT) await page.locator('.history').screenshot({path:process.env.TEST_OCR_CARRY_SCREENSHOT});
     await editor.fill(known.replace('120,000','125,000').replace('2030-02-03','2030-02-13'));
     await page.getByLabel('원본 대조 사유').fill('승인 이후 보정 갱신 검토 흐름');
     await page.getByRole('button',{name:'보정 저장',exact:true}).click();
@@ -201,6 +221,7 @@ try {
     await page.getByRole('button',{name:/가상 스캔 인식 시험/}).getByText('검토 대기 0건',{exact:true}).waitFor();
     console.log('PASS: Korean OCR and separate correction history.');
     console.log('PASS: versioned review of later OCR corrections without replacing pinned evidence.');
+    console.log('PASS: replaced a previous approved version while retaining its successor\'s OCR confirmation.');
   }
   if(process.env.TEST_OCR_MULTIPAGE_PDF) {
     await page.getByRole('button',{name:'계약',exact:true}).click();

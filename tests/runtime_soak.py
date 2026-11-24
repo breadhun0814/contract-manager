@@ -35,6 +35,8 @@ def main():
     parser.add_argument("--max-seconds", type=int, default=3600)
     parser.add_argument("--retain-contracts", type=int, default=0,
                         help="Keep 0-50 completed synthetic contracts until later cycles evict them.")
+    parser.add_argument("--replace-previous", action="store_true",
+                        help="Also replace a previous approved version after confirming a later OCR correction.")
     parser.add_argument("--output", type=Path, default=Path("runs/runtime-soak.json"))
     args = parser.parse_args()
     if not 1 <= args.cycles <= 1000 or not 1 <= args.max_seconds <= 7200:
@@ -55,6 +57,7 @@ def main():
               "torch": torch.__version__, "device": "cpu", "model": str(args.model), "adapter": str(args.adapter),
               "embedding": str(args.embed_model), "query_abstentions": 0, "completed_cycles": 0,
               "retained_contract_limit": args.retain_contracts, "peak_live_contracts": 0, "deleted_contracts": 0,
+              "version_replacement_enabled": args.replace_previous, "version_replacement_cycles": 0,
               **source_metadata(__file__),
               "resources_before_models": resources(), "records": records, "passed": False}
     scratch = Path("runs/soak-workspaces").resolve()
@@ -106,11 +109,22 @@ def main():
                             break
                         cycle_started = perf_counter()
                         raw = "가상의 운영자는 2035-01-09까지 목록을 제출한다."
+                        initial = raw.replace("2035-01-09", "2035-01-02") if args.replace_previous else raw
                         upload = client.post("/api/contracts", data={"info": json.dumps({"title": f"가상 반복 검증 {cycle}"})},
-                                             files={"file": ("synthetic.txt", raw.encode())})
+                                             files={"file": ("synthetic.txt", initial.encode())})
                         upload.raise_for_status()
                         contract, version = upload.json()["id"], upload.json()["version"]
                         identifiers.add(contract)
+                        previous_id = None
+                        if args.replace_previous:
+                            previous = post(f"/versions/{version}/obligations", {"party": "운영자", "action": "이전 목록 제출",
+                                "rule": {"kind": "fixed", "date": "2035-01-02"}, "refs": [{"id": 1, "quote": initial}]})
+                            previous_id = previous["id"]
+                            post(f"/obligations/{previous_id}/review", {
+                                "state": "approved", "revision": 1, "note": "합성 이전 버전 원문 대조"})
+                            revised = client.post(f"/api/contracts/{contract}/versions", files={"file": ("revision.txt", raw.encode())})
+                            revised.raise_for_status()
+                            version = revised.json()["version"]
                         # The OCR state is synthetic metadata; this test does not measure Tesseract accuracy.
                         with transaction(engine) as conn:
                             blocks = conn.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
@@ -125,6 +139,7 @@ def main():
                         post(f"/versions/{version}/ocr/1/corrections", {"text": corrected, "reason": "합성 반복 검증 첫 보정"})
                         edited = client.put(f"/api/obligations/{item['id']}", json={**item["data"],
                             "revision": item["revision"], "party": "운영자", "assignee": "fiction", "action": "목록 제출",
+                            "previous_id": previous_id,
                             "rule": {"kind": "fixed", "date": "2035-01-16"},
                             "refs": [{"id": 1, "quote": corrected, "correction_id": 1}], "reason": "합성 정답에 따른 검토"})
                         edited.raise_for_status()
@@ -139,6 +154,18 @@ def main():
                         item = post(f"/obligations/{item['id']}/review", {"state": "approved", "revision": current["revision"],
                             "note": "합성 최근 보정 확인과 기존 일정 보존", "confirm_ocr_numbers": True,
                             "ocr_review_versions": current["ocr_review_versions"]})
+                        if args.replace_previous:
+                            replacement = {"state": "approved", "revision": item["revision"], "replace_previous": True,
+                                           "confirm_ocr_numbers": True, "note": "합성 OCR 확인 유지와 이전 일정 대체"}
+                            item = post(f"/obligations/{item['id']}/review", replacement)
+                            assert item["history"][-1]["ocr_review_carried_versions"] == {"1": 2}, item
+                            assert post(f"/obligations/{item['id']}/review", replacement) == item
+                            assert detail(contract)["obligations"][0]["ocr_updates"] == []
+                            all_versions = client.get(f"/api/contracts/{contract}").json()["versions"]
+                            former = next(row for entry in all_versions for row in entry["obligations"] if row["id"] == previous_id)
+                            assert former["state"] == "superseded" and sum(
+                                event["action"] == "superseded" for event in former["history"]) == 1, former
+                            report["version_replacement_cycles"] += 1
                         query(version, "2035-01-23", 2)
                         query(version, "2035-01-23", 2)
                         proof = f"합성 증빙 {cycle}".encode()

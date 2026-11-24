@@ -9,7 +9,7 @@ import stat
 from contextlib import closing, nullcontext
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
-from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 from sqlalchemy.engine import make_url
 import portalocker
@@ -116,13 +116,17 @@ def package_entries(package):
     names = {entry.filename for entry in members}
     if len(names) != len(members) or MANIFEST not in names or PRIMARY not in names:
         raise ValueError("필수 파일이 없거나 같은 이름의 항목이 여러 개 있습니다.")
+    if any(entry.flag_bits & 1 or entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED) for entry in members):
+        raise ValueError("백업 ZIP은 암호화하지 않은 저장·Deflate 압축 형식이어야 합니다.")
     if package.getinfo(MANIFEST).file_size > BUFFER_SIZE:
         raise ValueError("백업 목록 크기 제한을 초과했습니다.")
     manifest = json.loads(package.read(MANIFEST))
     files = manifest.get("files") if isinstance(manifest, dict) else None
-    if not isinstance(files, dict) or manifest.get("format") != FORMAT_VERSION or names != {MANIFEST, *files}:
+    if (not isinstance(files, dict) or type(manifest.get("format")) is not int
+            or manifest["format"] != FORMAT_VERSION or names != {MANIFEST, *files}):
         raise ValueError("지원하는 백업 형식이 아니거나 백업 목록이 일치하지 않습니다.")
     seen = set()
+    normalized_names = {name.casefold() for name in names}
     for entry in members:
         name = entry.filename
         path = PurePosixPath(name)
@@ -133,18 +137,20 @@ def package_entries(package):
             raise ValueError("백업 ZIP에 허용하지 않는 파일 경로가 있습니다.")
         # Avoid collisions on Windows and reject components that Windows rewrites.
         normalized = name.casefold()
-        if normalized in seen or any(
+        if (normalized in seen or any(parent.as_posix().casefold() in normalized_names for parent in path.parents)
+                or any(
             part.endswith((".", " ")) or WINDOWS_RESERVED.match(part)
             or any(ord(char) < 32 or char in '<>\x22|?*' for char in part)
             for part in path.parts
-        ):
+        )):
             raise ValueError("백업 ZIP에 충돌하는 파일 경로가 있습니다.")
         seen.add(normalized)
         if name == MANIFEST:
             continue
         record = files[name]
         if (not isinstance(record, dict) or type(record.get("bytes")) is not int
-                or record["bytes"] != entry.file_size or not isinstance(record.get("sha256"), str)):
+                or record["bytes"] != entry.file_size or not isinstance(record.get("sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", record["sha256"])):
             raise ValueError("백업 파일의 크기 또는 검증 정보가 일치하지 않습니다.")
     return manifest
 

@@ -809,7 +809,8 @@ def create_app(engine=None):
                                 and prior_event["note"] == data.note and prior_event["by"] == user["name"]
                                 and bool(prior_event.get("previous_id")) == data.replace_previous
                                 and bool(prior_event.get("ocr_numbers_checked")) == data.confirm_ocr_numbers
-                                and {int(key): value for key, value in prior_event.get("ocr_review_versions", {}).items()} == data.ocr_review_versions
+                                and {int(key): value for key, value in prior_event.get("ocr_review_request_versions",
+                                     prior_event.get("ocr_review_versions", {})).items()} == data.ocr_review_versions
                                 and bool(prior_event.get("clause_qualifiers_checked")) == data.confirm_clause_qualifiers)
                 if data.revision == row["revision"] or same_request:
                     return row
@@ -840,9 +841,17 @@ def create_app(engine=None):
             audit = change(user, data.state, data.note)
             if data.state == "approved" and data.confirm_ocr_numbers:
                 audit["ocr_numbers_checked"] = True
-            if data.state == "approved" and data.ocr_review_versions:
-                audit["ocr_review_versions"] = data.ocr_review_versions
+            if data.state == "approved" and ocr_versions:
+                # With no pending change, an approval that replaces an older version
+                # must retain the confirmation already made on this approved item.
+                # Keep the request separately so an omitted map is still retryable.
+                audit["ocr_review_versions"] = ocr_versions
+                audit["ocr_review_request_versions"] = data.ocr_review_versions
                 audit["ocr_review_details"] = ocr_updates
+                pending_ids = {entry["id"] for entry in ocr_updates}
+                carried = {key: value for key, value in ocr_versions.items() if key not in pending_ids}
+                if carried:
+                    audit["ocr_review_carried_versions"] = carried
             if data.state == "approved" and data.confirm_clause_qualifiers:
                 audit["clause_qualifiers_checked"] = True
                 if qualifier_candidates:

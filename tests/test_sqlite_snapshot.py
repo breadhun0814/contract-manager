@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+import struct
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -71,3 +72,38 @@ class SnapshotTests(unittest.TestCase):
                     restore_local(archive, target)
                 self.assertFalse(target.exists())
         self.assertFalse((self.root / "escape").exists())
+
+    def test_unsupported_archive_headers_fail_cleanly_before_restore(self):
+        archive = self.root / "unsupported.zip"
+        backup_local(archive, self.url, self.checkpoint, self.index)
+        original = archive.read_bytes()
+        # Change only the database's central directory header. This represents
+        # an encrypted or unsupported third-party ZIP, without a password tool.
+        for offset, value in ((8, 1), (10, 99)):
+            with self.subTest(header_offset=offset):
+                raw = bytearray(original)
+                entry = raw.index(b"PK\x01\x02")
+                entry = raw.index(b"PK\x01\x02", entry + 4)
+                struct.pack_into("<H", raw, entry + offset, value)
+                archive.write_bytes(raw)
+                target = self.root / "restored"
+                with self.assertRaisesRegex(ValueError, "백업 ZIP"):
+                    restore_local(archive, target)
+                self.assertFalse(target.exists())
+                self.assertEqual(sorted(path.name for path in self.root.iterdir()), ["input.sqlite", "unsupported.zip"])
+
+    def test_file_directory_conflicts_are_rejected_before_copying(self):
+        for names in (("qdrant/cache", "qdrant/cache/data"), ("qdrant/CACHE/data", "qdrant/cache")):
+            with self.subTest(names=names):
+                files = {"database.sqlite": self.database.read_bytes(), **{name: b"synthetic" for name in names}}
+                manifest = {"format": 1, "files": {name: {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+                                                      for name, raw in files.items()}}
+                archive = self.root / "conflict.zip"
+                with ZipFile(archive, "w") as package:
+                    package.writestr("manifest.json", json.dumps(manifest))
+                    for name, raw in files.items():
+                        package.writestr(name, raw)
+                target = self.root / "restored"
+                with self.assertRaisesRegex(ValueError, "파일 경로"):
+                    restore_local(archive, target)
+                self.assertFalse(target.exists())
