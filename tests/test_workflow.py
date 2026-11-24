@@ -942,6 +942,11 @@ class WorkflowTests(unittest.TestCase):
 
     def test_later_ocr_correction_requeues_approved_evidence_until_versioned_review(self):
         version, raw, item, _ = self.approved_synthetic_ocr_item()
+        def pending_counts():
+            current = next(row for row in self.client.get("/api/contracts", headers=self.owner).json()
+                           if row["id"] == self.contract)
+            return current["pending"], current["ocr_pending"]
+        self.assertEqual(pending_counts(), (0, 0))
         self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
         path = f"/obligations/{item['id']}/review"
         corrections = f"/versions/{version}/ocr/1/corrections"
@@ -952,7 +957,9 @@ class WorkflowTests(unittest.TestCase):
         queue = self.client.get("/api/review-queue", headers=self.owner).json()
         self.assertEqual([(entry["id"], entry["state"], entry["review_types"]) for entry in queue], [(item["id"], "approved", ["ocr"])])
         self.assertIn("근거 이후 OCR 보정 갱신 · 문단 1", queue[0]["reasons"])
+        self.assertEqual(pending_counts(), (1, 1))
         self.assertEqual(self.client.get("/api/review-queue", headers=self.other).json(), [])
+        self.assertEqual(self.client.get("/api/contracts", headers=self.other).json(), [])
         request = {"state": "approved", "revision": item["revision"], "note": "최근 보정과 대조한 뒤 기존 근거 유지",
                    "confirm_ocr_numbers": True}
         self.assertEqual(self.post(path, request).status_code, 409)
@@ -963,6 +970,7 @@ class WorkflowTests(unittest.TestCase):
         retry = self.post(path, {**request, "ocr_review_versions": {"1": 1}})
         self.assertEqual(retry.json()["revision"], reviewed.json()["revision"])
         self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
+        self.assertEqual(pending_counts(), (0, 0))
         self.assertEqual(self.client.get("/api/agenda", headers=self.owner).json()[0]["date"], "2076-01-12")
         self.post(corrections, {"text": raw.replace("2076-01-12", "2076-02-02"), "reason": "추가 대조", "previous_id": 1}).raise_for_status()
         self.assertEqual(self.post(path, {**request, "ocr_review_versions": {"1": 1}}).status_code, 409)
@@ -981,6 +989,8 @@ class WorkflowTests(unittest.TestCase):
         edit.raise_for_status()
         current = self.client.get(f"/api/contracts/{self.contract}", headers=self.owner).json()["versions"][0]["obligations"][0]
         self.assertEqual(current["ocr_updates"], [])
+        summary, = self.client.get("/api/contracts", headers=self.owner).json()
+        self.assertEqual((summary["pending"], summary["ocr_pending"]), (1, 0))
         self.assertEqual(self.client.get("/api/agenda", headers=self.owner).json()[0]["date"], "2076-01-12")
         approved = self.post(f"/obligations/{item['id']}/review", {"state": "approved", "revision": edit.json()["revision"],
             "note": "최신 보정 근거와 기한 대조", "confirm_ocr_numbers": True})
@@ -1004,6 +1014,8 @@ class WorkflowTests(unittest.TestCase):
         completed.raise_for_status()
         self.post(f"/versions/{version}/ocr/1/corrections", {"text": raw.replace("01-12", "01-21"), "reason": "완료 후 대조"}).raise_for_status()
         self.assertEqual(self.client.get("/api/review-queue", headers=self.owner).json(), [])
+        summary, = self.client.get("/api/contracts", headers=self.owner).json()
+        self.assertEqual((summary["pending"], summary["ocr_pending"]), (0, 0))
         self.assertEqual(self.post(review, {**request, "revision": completed.json()["revision"], "ocr_review_versions": {"1": 1}}).status_code, 409)
 
     def test_reviewing_a_second_ocr_block_keeps_previous_acknowledgments(self):

@@ -4,7 +4,7 @@ import './styles.css';
 
 type Account = {token:string; name:string; role:string};
 type Info = {title:string; counterparty:string; start:string|null; end:string|null; assignee:string};
-type Summary = {id:number; info:Info; pending:number; next_due:string|null};
+type Summary = {id:number; info:Info; pending:number; ocr_pending:number; next_due:string|null};
 type Correction = {id:number; text:string; reason:string; by:string; at:string};
 type Block = {id:number; page:number|null; text:string; box:number[]|null; source?:string; correction_id?:number; corrections?:Correction[]};
 type ClauseCandidate = {id:number; page:number|null; reason:string};
@@ -249,7 +249,7 @@ function App() {
           {!visible.length&&<p>표시할 승인 의무가 없습니다.</p>}</div>}
       </section>}
       {tab==='contracts'&&!contract&&<div className="landing"><section className="card"><h1>계약 목록</h1><Field label="계약명 또는 상대방 검색" value={query} set={setQuery}/>
-        {list.filter(c=>(c.info.title+' '+c.info.counterparty).toLowerCase().includes(query.toLowerCase())).map(c=><button className="contract-row" key={c.id} onClick={()=>act(()=>load(c.id))}><strong>{c.info.title}</strong><span>{c.info.counterparty||'상대방 미입력'} · {c.info.start??'시작 미정'} ~ {c.info.end??'종료 미정'}</span><span>검토 대기 {c.pending}건{c.next_due&&' · 다음 기한 '+c.next_due}</span></button>)}
+        {list.filter(c=>(c.info.title+' '+c.info.counterparty).toLowerCase().includes(query.toLowerCase())).map(c=><button className="contract-row" key={c.id} onClick={()=>act(()=>load(c.id))}><strong>{c.info.title}</strong><span>{c.info.counterparty||'상대방 미입력'} · {c.info.start??'시작 미정'} ~ {c.info.end??'종료 미정'}</span><span>검토 대기 {c.pending}건{c.ocr_pending>0&&' · OCR 보정 재검토 '+c.ocr_pending+'건'}{c.next_due&&' · 다음 기한 '+c.next_due}</span></button>)}
         {!list.length&&<p>등록된 계약이 없습니다.</p>}</section>
         {canReview&&<section className="card"><h2>계약 등록</h2><form onSubmit={e=>{
           e.preventDefault();const form=new FormData(e.currentTarget);
@@ -291,7 +291,10 @@ function App() {
             saveCorrection={canReview?async(text,reason,previous)=>act(async()=>{
               await api<Correction>('/versions/'+version.id+'/ocr/'+b.id+'/corrections',
                 write('POST',{text,reason,previous_id:previous}));
-              const refreshed=await api<Contract>('/contracts/'+contract.id);
+              const [refreshed,summaries]=await Promise.all([
+                api<Contract>('/contracts/'+contract.id),api<Summary[]>('/contracts')
+              ]);
+              setList(summaries);
               setContract(current=>current?.id===refreshed.id?refreshed:current);
               setItem(current=>current&&current.id===item?.id?
                 refreshed.versions.flatMap(v=>v.obligations).find(entry=>entry.id===current.id)??current:current);

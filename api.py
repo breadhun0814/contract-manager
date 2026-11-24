@@ -396,7 +396,21 @@ def create_app(engine=None):
                 if entry["date"] and entry["progress"] != "done" and entry["status"] != "기한 초과":
                     due.setdefault(entry["contract_id"], entry["date"])
             counts = dict(pending)
-            return [{**row, "pending": counts.get(row["id"], 0), "next_due": due.get(row["id"])}
+            approved = select(obligations, versions.c.contract_id).join(
+                versions, obligations.c.version_id == versions.c.id).join(
+                contracts, versions.c.contract_id == contracts.c.id).where(
+                scope(user), obligations.c.state == "approved", obligations.c.progress != "done")
+            rows = list(connection.execute(approved).mappings())
+            blocks = {identifier: {block["id"]: block for block in entries}
+                      for identifier, entries in connection.execute(select(versions.c.id, versions.c.blocks).where(
+                          versions.c.id.in_(approved.with_only_columns(obligations.c.version_id))))}
+            ocr_pending = {}
+            for row in rows:
+                if ocr_review_context(row, blocks[row["version_id"]])[0]:
+                    identifier = row["contract_id"]
+                    ocr_pending[identifier] = ocr_pending.get(identifier, 0) + 1
+            return [{**row, "pending": counts.get(row["id"], 0) + ocr_pending.get(row["id"], 0),
+                     "ocr_pending": ocr_pending.get(row["id"], 0), "next_due": due.get(row["id"])}
                     for row in result]
 
     @app.get("/api/admin/users")

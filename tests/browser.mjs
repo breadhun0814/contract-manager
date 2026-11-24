@@ -175,6 +175,12 @@ try {
     await page.getByLabel('원본 대조 사유').fill('승인 이후 보정 갱신 검토 흐름');
     await page.getByRole('button',{name:'보정 저장',exact:true}).click();
     await ocrReview.getByRole('button',{name:new RegExp('문단 '+ocrBlockId+' · 근거 보정 1 → 최근 보정 3')}).waitFor();
+    await page.getByRole('button',{name:'← 계약 목록'}).click();
+    const updatedContract=page.getByRole('button',{name:/가상 스캔 인식 시험/});
+    await updatedContract.getByText('검토 대기 1건 · OCR 보정 재검토 1건',{exact:true}).waitFor();
+    await updatedContract.click();
+    await page.getByRole('button',{name:/가상 OCR 근거 검토 승인/}).click();
+    await ocrReview.getByRole('button',{name:new RegExp('문단 '+ocrBlockId+' · 근거 보정 1 → 최근 보정 3')}).waitFor();
     assert.equal(await page.getByLabel('최신 OCR 보정과 저장된 근거를 대조했습니다.').isChecked(),false);
     await page.getByLabel('검토 메모').fill('추가 보정 대조와 기한 미정 근거 보존');
     await page.getByLabel('최신 OCR 보정과 저장된 근거를 대조했습니다.').check();
@@ -182,6 +188,8 @@ try {
     await page.getByRole('button',{name:'승인',exact:true}).click();
     await page.locator('.history').getByText(new RegExp('OCR 최신 보정 대조 · 문단 '+ocrBlockId+'.*보정 3')).waitFor();
     assert.equal(await ocrReview.count(),0);
+    await page.getByRole('button',{name:'← 계약 목록'}).click();
+    await page.getByRole('button',{name:/가상 스캔 인식 시험/}).getByText('검토 대기 0건',{exact:true}).waitFor();
     console.log('PASS: Korean OCR and separate correction history.');
     console.log('PASS: versioned review of later OCR corrections without replacing pinned evidence.');
   }
