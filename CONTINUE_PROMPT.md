@@ -1,6 +1,6 @@
 # 다른 컴퓨터에서 다음 작업 시작
 
-최신 로컬 전달본은 `contract-manager-deadline-20261125.zip`입니다. GitHub에는 이번 추가 개선을 올리지 않았습니다. ZIP 안 폴더를 열고 아래 내용을 Codex에 전달하세요. [설치·인수인계](HANDOFF.md)와 [현재 결과·미해결 항목](evaluation/DEADLINE_QUERY_ACCURACY_20261125.md)을 함께 확인합니다.
+최신 로컬 전달본은 `contract-manager-1600-20261125.zip`입니다. GitHub에는 이번 추가 개선을 올리지 않았습니다. ZIP 안 폴더를 열고 아래 내용을 Codex에 전달하세요. [설치·인수인계](HANDOFF.md)와 [현재 결과·미해결 항목](evaluation/ACCURACY_1600_20261125.md)을 함께 확인합니다.
 
 ```text
 계약 의무 관리 프로젝트를 이어서 작업해줘. 정확도 개선이 최우선이야.
@@ -8,15 +8,15 @@
 비공개 저장소는 https://github.com/breadhun0814/contract-manager 이고 기본 브랜치는 main이야.
 이전 GitHub 인계는 bd213b3654e998d2fe883fb485b575c49836043b이고,
 이후 추가 개선은 codex/date-role-accuracy-20261125에만 있으며 GitHub에 올리지 않았어.
-최종 앱 검증 코드는 cad5472, 실제 모델 API 검사 도구는7855948이야.
-최신 소스는 contract-manager-deadline-20261125.zip이고 이전 ZIP들은 보존본이야.
+최종 앱 검증 코드는 1468865, 실제 모델 API 검사 도구는1008c92이야.
+최신 소스는 contract-manager-1600-20261125.zip이고 이전 ZIP들은 보존본이야.
 
 1. 저장소가 있으면 브랜치·커밋·미저장 변경부터 확인해 기존 작업을 보존해줘.
    AGENTS.md, HANDOFF.md, CONTINUE_PROMPT.md, PLAN.md, README.md,
-   evaluation/VERIFICATION.md와 evaluation/DEADLINE_QUERY_ACCURACY_20261125.md를 읽어줘.
+   evaluation/VERIFICATION.md와 evaluation/ACCURACY_1600_20261125.md를 읽어줘.
    원격에 이후 커밋이 있으면 변경을 검토하고 로컬 후속 작업을 덮어쓰지 마.
    최신 ZIP이 있으면 별도 폴더에서 설치해줘. Git 이력이 필요하면 별도 복제본에서 통합해줘.
-   DEADLINE_DELIVERY-20261125.json이 없으면 ZIP 안 evaluation/deadline-query-accuracy-20261125.json의
+   DELIVERY_1600-20261125.json이 없으면 ZIP 안 evaluation/accuracy-1600-20261125.json의
    code_commit·runtime_files_sha256_lf로 앱 소스를 확인해줘. Git 없이도 앱 실행·회귀·API 반복을 할 수 있어.
 2. Windows Python3.12와 setup-demo.ps1로 합성 데모를 확인하고,
    로컬 Qwen·E5·Tesseract를 연결해 분석·검색·OCR을 확인해줘.
@@ -28,10 +28,11 @@
    이전 정답52건은 유지하고 보류1건이 정답이 됐지만 나머지6건·1건은 미해결이야.
    새 자료의 두 단계 개발·확인160건은 최종 코드에서 모두 기대 결과와 일치했어.
    같은 작성자·구조 계열로 독립·실제 기업 계약 정확도 평가가 아니야.
-   실제 OCR 활성 SQLite203건 중201건 통과·PG 전용2건 제외, PostgreSQL203건 통과,
+   실제 OCR 활성 SQLite222건 중220건 통과·PG 전용2건 제외, PostgreSQL222건 통과,
    실제 모델·OCR Chrome11개 흐름과 합성 백업 복원·분석 재개를 확인했어.
-   최종 실제 API 반복은5주기45질의(인용15·보류30)이고 OCR 메타데이터는 합성이야.
+   최종 실제 API 반복은5주기45질의(인용20·보류25)이고 OCR 메타데이터는 합성이야.
    이전 컴퓨터의 기존 환경 실행 결과이므로 이번에 직접 실행한 결과와 구분해줘.
+   이후 목적어40+40건과 비의무21+21건도 새 자료로 비교했어. 최신 세부 기록을 따라 코드별 검사를 구분해줘.
 4. 다음 개발은 새 자료에서 검색 누락·질문 해석·근거 후보·모델 선택을 나누어 진단해줘.
    미해결 보류6건과 오인용1건을 완료로 표시하지 마.
    새 확인40건 묶음들과 이전 확인32건·66건·기존 고정60건으로 규칙을 맞추지 마.
