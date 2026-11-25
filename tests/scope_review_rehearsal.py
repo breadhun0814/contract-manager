@@ -28,6 +28,7 @@ def main():
     parser.add_argument("--cycles", type=int, default=20)
     parser.add_argument("--max-seconds", type=int, default=600)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--action-forms", action="store_true", help="Exercise polite questions and attached negative predicates.")
     args = parser.parse_args()
     if not 1 <= args.cycles <= 1000 or not 1 <= args.max_seconds <= 7200 or args.output.exists():
         parser.error("새 출력 경로와 --cycles 1-1000, --max-seconds 1-7200을 지정하세요.")
@@ -44,6 +45,7 @@ def main():
                 "handles": process.num_handles() if os.name == "nt" else process.num_fds()}
     report = {"synthetic": True, "actual_qwen_e5": True, "synthetic_ocr_metadata": True,
               "purpose": "Query/cache lifecycle, not Tesseract accuracy or independent contract accuracy.",
+              "action_surface_forms": args.action_forms,
               "requested_cycles": args.cycles, "max_seconds": args.max_seconds,
               "completed_cycles": 0, "queries": 0, "verified_citations": 0, "guarded_abstentions": 0,
               "saved_corrections": 0, "stale_correction_rejections": 0, "unauthorized_queries": 0,
@@ -71,6 +73,8 @@ def main():
                     outside_headers = {"Authorization": "Bearer " + outsider.json()["token"]}
                     ids = set()
                     question = {"text": "매수인의 교정 기록표 제출 기한은?"}
+                    if args.action_forms:
+                        question["text"] = "매수인은 교정 기록표를 언제까지 제출해야하나요?"
                     def post(path, data):
                         result = client.post(path, json=data)
                         result.raise_for_status()
@@ -94,6 +98,8 @@ def main():
                         second_date = (date.fromisoformat(first_date) + timedelta(days=1)).isoformat()
                         raw = (f"매수인은 {first_date}까지 교정 기록표를 제출한다. "
                                "다만 정전인 경우 공급자는 예비 부품을 반환한다.")
+                        if args.action_forms:
+                            raw = raw.replace("제출한다", "제출합니다").replace("반환한다", "반환합니다")
                         response = client.post("/api/contracts", data={"info": json.dumps({"title": f"가상 의미 보정 {cycle}"})},
                                                files={"file": ("fiction.txt", raw.encode())})
                         response.raise_for_status()
@@ -106,14 +112,17 @@ def main():
                             connection.execute(versions.update().where(versions.c.id == version).values(blocks=blocks, state="parsed_ocr"))
                         query(version, True, 0, first_date)
                         path = f"/api/versions/{version}/ocr/1/corrections"
-                        post(path, {"text": raw + " 매수인은 교정 기록표 제출 의무가 없다.", "reason": "합성 부정 대조"})
+                        denial = (" 매수인은 교정 기록표를 제출하지아니한다." if args.action_forms
+                                  else " 매수인은 교정 기록표 제출 의무가 없다.")
+                        post(path, {"text": raw + denial, "reason": "합성 부정 대조"})
                         report["saved_corrections"] += 1
                         query(version, False, 1)
                         revised = raw.replace(first_date, second_date)
                         post(path, {"text": revised, "previous_id": 1, "reason": "합성 독립 의무 대조"})
                         report["saved_corrections"] += 1
                         query(version, True, 2, second_date)
-                        post(path, {"text": revised + " 다만 정전인 경우 제출하지 않는다.",
+                        omitted = " 다만 정전인 경우 제출하지아니한다." if args.action_forms else " 다만 정전인 경우 제출하지 않는다."
+                        post(path, {"text": revised + omitted,
                                     "previous_id": 2, "reason": "합성 대상 생략 예외"})
                         report["saved_corrections"] += 1
                         query(version, False, 3)
