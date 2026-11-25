@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {numericChanges,numericLabels,numericSegments} from './numeric';
 import './styles.css';
 
 type Account = {token:string; name:string; role:string};
@@ -643,29 +644,16 @@ function SourceBlock({block,highlighted,references,canReference,add,saveCorrecti
     </>}
   </article>;
 }
-const numericParts = /(\d{4}\s*년\s*\d{1,2}\s*월\s*\d{1,2}\s*일|\d+(?:[.,]\d+)*(?:\s*[억만천백십](?:\s*\d+(?:[.,]\d+)*)?){0,4}\s*원|\d+(?:[.,:/–-]\d+)*(?:\s*(?:년|월|일|시|분|%))?)/g;
-const numericLabels = {date:'날짜', amount:'금액', other:'그 외 숫자'};
-
-function numericKind(value:string):keyof typeof numericLabels {
-  if(/(?:년\d{1,2}월\d{1,2}일|^\d{4}[-./]\d{1,2}[-./]\d{1,2}$)/.test(value)) return 'date';
-  return value.endsWith('원')?'amount':'other';
-}
-
 function NumericText({text}:{text:string}) {
-  return <p className="numeric-text">{text.split(numericParts).map((part,index)=>
-    index%2?<mark key={index}>{part}</mark>:part
+  return <p className="numeric-text">{numericSegments(text).map((part,index)=>
+    part.numeric?<mark key={index}>{part.text}</mark>:part.text
   )}</p>;
-}
-
-function numericValues(text:string) {
-  return [...text.matchAll(numericParts)].map(match=>match[0].replace(/\s+/g,''));
 }
 
 function OcrComparison({version,block,token,references}:{
   version:number;block:Block;token:string;references:Ref[];
 }) {
   const latest=block.corrections?.at(-1);
-  const originalValues=numericValues(block.text);
   const compared=(block.corrections??[]).filter(entry=>
     entry.id===latest?.id||references.some(ref=>ref.correction_id===entry.id));
   return <section id="ocr-comparison" className="ocr-comparison" aria-label="OCR 날짜·금액 원본 대조">
@@ -675,13 +663,7 @@ function OcrComparison({version,block,token,references}:{
       <div>
         <h4>OCR 인식 결과</h4><NumericText text={block.text}/>
         {compared.map(entry=>{
-          const values=numericValues(entry.text);
-          const changes=(Object.keys(numericLabels) as (keyof typeof numericLabels)[]).flatMap(kind=>{
-            const before=originalValues.filter(value=>numericKind(value)===kind);
-            const after=values.filter(value=>numericKind(value)===kind);
-            return before.length!==after.length||before.some((value,index)=>value!==after[index])
-              ? [{kind,before,after}] : [];
-          });
+          const changes=numericChanges(block.text,entry.text);
           return <React.Fragment key={entry.id}>
             <h4>{entry.id===latest?.id?'최근 보정 ':'근거로 선택한 보정 '}{entry.id}</h4>
             <NumericText text={entry.text}/>

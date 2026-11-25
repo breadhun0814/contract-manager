@@ -233,9 +233,21 @@ try {
     await page.getByLabel('완료 증빙 번호 또는 링크').fill('가상 OCR 증빙');
     await page.getByRole('button',{name:'이행 저장',exact:true}).click();
     await page.getByText('승인 · 완료',{exact:true}).first().waitFor();
+    await page.locator('#block-'+ocrBlockId).getByRole('button',{name:/문단 \d+ PDF 대조/}).click();
+    await page.locator('#block-'+ocrBlockId).getByRole('button',{name:'OCR 보정 기록',exact:true}).click();
+    await editor.fill(known.replace('120,000원','−125,000원'));
+    await page.getByLabel('원본 대조 사유').fill('가상 숫자 대조에서 부호를 포함한 원문 확인');
+    await page.getByRole('button',{name:'보정 저장',exact:true}).click();
+    await comparison.getByRole('heading',{name:'최근 보정 4'}).waitFor();
+    assert.deepEqual(await comparison.locator('.numeric-text').last().locator('mark').allTextContents(),
+      ['2030-02-03','−125,000원']);
+    await comparison.getByText(/금액 인식값 .* → 보정값 −125,000원/).waitFor();
+    assert.equal(await comparison.locator('.numeric-text').first().innerText(),rawOcr);
+    if(process.env.TEST_OCR_SIGN_SCREENSHOT) await comparison.screenshot({path:process.env.TEST_OCR_SIGN_SCREENSHOT});
     await page.getByRole('button',{name:'← 계약 목록'}).click();
     await page.getByRole('button',{name:/가상 스캔 인식 시험/}).getByText('검토 대기 0건',{exact:true}).waitFor();
     console.log('PASS: Korean OCR and separate correction history.');
+    console.log('PASS: preserved a corrected negative amount and displayed its sign difference from actual OCR.');
     console.log('PASS: versioned review of later OCR corrections without replacing pinned evidence.');
     console.log('PASS: replaced a previous approved version while retaining its successor\'s OCR confirmation.');
   }
