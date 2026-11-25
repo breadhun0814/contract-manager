@@ -26,6 +26,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cycles", type=int, default=5)
     parser.add_argument("--compound-questions", action="store_true")
+    parser.add_argument("--object-spacing", action="store_true")
     args = parser.parse_args()
     if args.output.exists() or not 1 <= args.cycles <= 20:
         parser.error("새 출력 경로와 1-20 주기를 지정하세요.")
@@ -36,7 +37,8 @@ def main():
     os.environ.update(AI_ALLOW_OPENAI="0", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     started = perf_counter()
     report = {"synthetic": True, "actual_qwen_e5": True, "synthetic_ocr_metadata": True,
-              "compound_questions": args.compound_questions,
+              "compound_questions": args.compound_questions or args.object_spacing,
+              "object_spacing": args.object_spacing,
               "cycles": args.cycles, "completed_cycles": 0, "queries": 0, "verified_citations": 0,
               "guarded_abstentions": 0, "unauthorized_queries": 0, "stale_corrections": 0,
               "passed": False, **source_metadata(__file__)}
@@ -54,6 +56,8 @@ def main():
                 outside = {"Authorization": "Bearer " + login.json()["token"]}
                 question = {"text": ("주식회사 가람기술의 성분 일람표 제출일은?" if args.compound_questions
                                      else "주식회사 가람기술의 성분 일람표 제출 기한은?")}
+                if args.object_spacing:
+                    question = {"text": "주식회사 가람기술의 해외영업검사기록 제출일은?"}
                 def query(version, correction, expected):
                     response = client.post(f"/api/versions/{version}/ask", json=question)
                     response.raise_for_status()
@@ -72,6 +76,8 @@ def main():
                     last = (date(2127, 5, 12) + timedelta(days=cycle * 3)).isoformat()
                     revised = (date(2127, 8, 22) + timedelta(days=cycle * 3)).isoformat()
                     raw = f"주식회사 가람기술은 {first}에 작성한 성분 일람표를 {last}까지 제출한다."
+                    if args.object_spacing:
+                        raw = f"주식회사 가람기술은 {last}까지 해외 영업 검사 기록을 제출한다."
                     upload = client.post("/api/contracts", data={"info": json.dumps({"title": "합성 날짜 역할·회사 주체"})},
                                          files={"file": ("fiction.txt", raw.encode())})
                     upload.raise_for_status()
@@ -89,6 +95,14 @@ def main():
                         (raw + " 다만 폐쇄된 경우 성분 일람표를 제출하지 않는다.", ""),
                         (raw + f"\n주식회사 가람기술은 {revised}까지 성분 일람표를 제출한다.", ""),
                     ]
+                    if args.object_spacing:
+                        amendments = [
+                            (raw.replace("해외", "국내"), ""),
+                            (raw.replace("해외 영업 검사 기록", "해외영업 검사기록").replace(last, revised), revised + "까지"),
+                            (raw + "\n주식회사 가람기술은 해외영업검사기록을 제출하지 않는다.", ""),
+                            (raw + "\n주식회사 가람기술은 국내영업검사기록을 제출하지 않는다.", last + "까지"),
+                            (raw + f"\n주식회사 가람기술은 {revised}까지 해외영업검사기록을 제출한다.", ""),
+                        ]
                     for correction, (text, expected) in enumerate(amendments, 1):
                         response = client.post(path, json={"text": text, "previous_id": correction - 1 or None,
                                                            "reason": "합성 날짜 역할·회사 주체 대조"})
