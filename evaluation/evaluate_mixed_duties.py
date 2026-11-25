@@ -51,6 +51,7 @@ def main():
     parser.add_argument("--source-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--source-ref", help="Verify a snapshot's runtime files against this ref in the harness repository.")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--formal-negations", action="store_true", help="Include four additional formal prohibition development cases.")
     args = parser.parse_args()
     root = args.source_root.resolve()
     files = ("api.py", "ai_routes.py", "modeling.py", "documents.py", "ocr.py", "ocr_reviews.py", "store.py",
@@ -76,7 +77,13 @@ def main():
     model = LocalModel(os.environ["AI_LOCAL_MODEL"], os.environ["AI_LOCAL_ADAPTER"], device="cpu",
                        embedding_path=os.environ["AI_LOCAL_EMBED_MODEL"])
     rows = []
-    for name, question, source, expected in cases():
+    examples = list(cases())
+    if args.formal_negations:
+        examples.extend(("formal_" + str(i), "매수인의 교정 기록표 제출 기한은?",
+                         "매수인은 2096-07-14까지 교정 기록표를 " + ending + ".", "")
+                        for i, ending in enumerate(("제출하여서는 아니 된다", "제출해서는 아니 된다",
+                                                    "제출을 금한다", "제출하지 아니한다"), 1))
+    for name, question, source, expected in examples:
         blocks, _ = parse("fiction.txt", source.encode())
         hits = retrieval_context(blocks, question, model)
         eligible, review = guarded_evidence(question, hits, source_blocks=blocks)

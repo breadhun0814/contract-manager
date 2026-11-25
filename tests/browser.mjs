@@ -311,6 +311,22 @@ try {
     assert.equal(unresolvedBody.refs[0].text,unresolved);
     await page.getByText(unresolvedBody.answer,{exact:true}).waitFor();
     console.log('PASS: withheld a date quote when a replacement condition had an unresolved reference.');
+    await page.getByRole('button',{name:'← 계약 목록'}).click();
+    await page.getByLabel('계약명',{exact:true}).fill('가상 문어체 금지 대조');
+    const prohibition='매수인은 2096-07-14까지 교정 기록표를 제출하여서는 아니 된다.';
+    await page.getByLabel('원문 파일').setInputFiles({name:'formal-prohibition.txt',mimeType:'text/plain',buffer:Buffer.from(prohibition)});
+    await page.getByRole('button',{name:'계약 등록',exact:true}).click();
+    await page.getByLabel('질문',{exact:true}).fill('매수인의 교정 기록표 제출 기한은?');
+    const prohibitionResponse=page.waitForResponse(response=>response.url().endsWith('/ask')&&response.request().method()==='POST',
+      {timeout:90000});
+    await page.getByRole('button',{name:'근거 조회',exact:true}).click();
+    const prohibitionResult=await prohibitionResponse;
+    const prohibitionBody=await prohibitionResult.json();
+    assert.equal(prohibitionResult.status(),200,JSON.stringify(prohibitionBody));
+    assert.equal(prohibitionBody.verified_answer,false,JSON.stringify(prohibitionBody));
+    assert.equal(prohibitionBody.refs[0].text,prohibition);
+    await page.getByText(prohibitionBody.answer,{exact:true}).waitFor();
+    console.log('PASS: withheld a date quote from a formal prohibition and preserved the original wording.');
   }
   await page.getByRole('button',{name:'검토 대기',exact:true}).click();
   await page.getByLabel('검토 유형').selectOption('deadline');

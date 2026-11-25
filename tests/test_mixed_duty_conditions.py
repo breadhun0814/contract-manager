@@ -119,13 +119,21 @@ class MixedDutyConditionsTests(unittest.TestCase):
                 self.assertEqual(self.evaluate(self.duty + " " + denial)[0], [])
 
     def test_a_prohibition_end_date_is_not_presented_as_a_submission_deadline(self):
-        for prohibition in ("제출할 수 없다", "제출해서는 안 된다"):
+        for prohibition in ("제출할 수 없다", "제출해서는 안 된다", "제출하여서는 아니 된다",
+                            "제출해서는 아니 된다", "제출을 금한다", "제출하지 아니한다"):
             with self.subTest(prohibition=prohibition):
                 source = f"매수인은 2096-07-14까지 교정 기록표를 {prohibition}."
                 self.assertEqual(self.evaluate(source)[0], [])
 
     def test_a_prohibition_question_does_not_reuse_an_unconditional_deadline(self):
         self.assertEqual(self.evaluate(self.duty, "매수인이 교정 기록표를 제출할 수 없는 날짜는?")[0], [])
+
+    def test_formal_negation_outside_search_hits_is_returned_for_review(self):
+        text = self.duty + "\n매수인은 교정 기록표를 제출하여서는 아니 된다."
+        blocks, _ = parse("fiction.txt", text.encode())
+        offers, review = guarded_evidence(self.question, blocks[:1], source_blocks=blocks)
+        self.assertEqual(offers, [])
+        self.assertEqual([block["id"] for block in review], [1, 2])
 
     def test_a_complete_prohibition_of_another_duty_can_remain_separate(self):
         source = self.duty + " 다만 정전인 경우 공급자는 예비 부품을 반환해서는 안 된다."
