@@ -444,6 +444,53 @@ class WorkflowTests(unittest.TestCase):
                 original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
             self.assertEqual(original[0]["text"], raw)
 
+    def test_coordinated_dates_remain_version_and_access_scoped(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = "임차인은 2124-04-12까지 점유 증서를 송부하고 2124-05-19까지 인도 명부를 반환한다."
+        original = self.upload_version("synthetic-coordination.txt", raw.encode())
+        conflict = self.upload_version("synthetic-coordination-conflict.txt",
+                                       (raw + "\n임차인은 2124-06-22까지 점유 증서를 송부한다.").encode())
+        question = {"text": "임차인의 점유 증서 송부 기한은?"}
+        with (patch("ai_routes.provider", return_value=FirstOfferModel()) as factory,
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}),
+              patch("ai_routes.search", side_effect=lambda *args: args[3][:1])):
+            self.assertEqual(self.post(f"/versions/{original}/ask", question, self.other).status_code, 404)
+            factory.assert_not_called()
+            result = self.post(f"/versions/{original}/ask", question).json()
+            self.assertEqual(result["answer"], "2124-04-12까지")
+            self.assertTrue(result["verified_answer"])
+            self.assertEqual(result["refs"][0]["text"], raw)
+            result = self.post(f"/versions/{conflict}/ask", question).json()
+            self.assertFalse(result["verified_answer"])
+            self.assertEqual([ref["id"] for ref in result["refs"]], [1, 2])
+            self.assertTrue(self.post(f"/versions/{original}/ask", question).json()["verified_answer"])
+
+    def test_coordinated_dates_follow_latest_ocr_correction_and_keep_original(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = "임차인은 2124-04-12까지 점유 증서를 송부하고 2124-05-19까지 인도 명부를 반환한다."
+        version = self.upload_version("synthetic-coordinate-ocr.txt", raw.encode())
+        with transaction(self.engine) as connection:
+            connection.execute(versions.update().where(versions.c.id == version).values(
+                state="parsed_ocr", blocks=[{"id": 1, "text": raw, "page": 1, "box": [0, 0, 100, 20],
+                                             "source": "ocr", "engine": "synthetic-coordination", "language": "kor"}]))
+        question = {"text": "임차인의 점유 증서 송부 기한은?"}
+        with (patch("ai_routes.provider", return_value=FirstOfferModel()),
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False})):
+            self.assertEqual(self.post(f"/versions/{version}/ask", question).json()["answer"], "2124-04-12까지")
+            corrected = raw.replace("2124-04-12", "2124-07-24")
+            self.post(f"/versions/{version}/ocr/1/corrections", {"text": corrected, "reason": "합성 기한 보정"}).raise_for_status()
+            result = self.post(f"/versions/{version}/ask", question).json()
+            self.assertTrue(result["verified_answer"])
+            self.assertEqual(result["answer"], "2124-07-24까지")
+            self.assertEqual((result["refs"][0]["text"], result["refs"][0]["correction_id"]), (corrected, 1))
+            with self.engine.connect() as connection:
+                original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
+            self.assertEqual(original[0]["text"], raw)
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

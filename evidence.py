@@ -209,6 +209,72 @@ def candidates(question, hits):
     return choices
 
 
+_COORD_ACTIONS = "|".join(sorted(_DUTY_ACTIONS))
+_COORD_END = re.compile(r"(?<![가-힣])(?:" + _COORD_ACTIONS + r")(?:하고|하며)(?=\s|,)")
+_COORD_DATE = _CALENDAR_DATE + r"\s*(?:까지|이전|이후)"
+_COORD_BODY = re.compile(
+    r"(?:[가-힣A-Za-z0-9]{1,24}(?:에게|한테)(?:는)?\s+)?"
+    rf"(?:(?P<before>{_COORD_DATE})\s+)?"
+    r"(?P<object>[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,3}?)[을를]\s+"
+    rf"(?:(?P<after>{_COORD_DATE})\s+)?"
+    r"(?P<action>" + _COORD_ACTIONS + r")"
+    r"(?P<ending>하고|하며|한다|합니다|(?:해야|하여야)\s*(?:한다|합니다))[.。]?"
+)
+_COORD_UNSAFE = re.compile(r'''[“”‘’"'「」『』]|또는|혹은|거나|택일|선택|모두|각각|함께|공통|같은\s*기한''')
+
+
+def coordinated_duties(segment):
+    """Parse only explicit affirmative object/action clauses; never rewrite source text.
+
+    An omitted later subject inherits the last explicit subject, not a recipient.
+    Conditions, quotations, references and unfamiliar syntax retain the old guard.
+    A single leading shared deadline also retains its existing interpretation.
+    """
+    text = re.sub(r"^\s*제\s*\d{1,4}\s*조\s*\([^()\n]{1,60}\)\s*", "", segment)
+    if (_COORD_UNSAFE.search(text) or _CONDITIONAL_BRANCH.search(text) or NON_DUTY.search(text)
+            or _DUTY_DENIAL.search(text) or _CONTEXT_REFERENCE.search(text)):
+        return None
+    boundaries = list(_COORD_END.finditer(text))
+    if not boundaries:
+        return None
+    clauses = []
+    start = 0
+    actor = None
+    for end in [*(match.end() for match in boundaries), len(text)]:
+        raw = text[start:end].strip(" ,\t")
+        start = end
+        body = raw
+        explicit = _ACTOR.match(body)
+        if explicit:
+            actor = "".join(explicit["actor"].split())
+            body = body[explicit.end():].lstrip()
+        if actor is None or not (found := _COORD_BODY.fullmatch(body)):
+            return None
+        if end == len(text) and found["ending"] in {"하고", "하며"}:
+            return None
+        noun = found["object"]
+        # No relative verb clause or new, unrecognized subject may be inherited.
+        if (_UNSPECIFIED_OBJECT.search(noun)
+                or any(re.search(r"[은는이가]$", word) for word in noun.split()[:-1])
+                or re.search(r"(?<![가-힣])(?:" + _COORD_ACTIONS + r")(?:하|해|한|할|했)", noun)
+                or (found["before"] and found["after"])):
+            return None
+        clauses.append({"text": raw, "actor": actor, "explicit_actor": bool(explicit),
+                        "object": noun, "action": ACTION_TERMS.get(found["action"], found["action"]),
+                        "deadline": found["before"] or found["after"]})
+    if (clauses[0]["deadline"] and all(not clause["deadline"] and not clause["explicit_actor"]
+                                      for clause in clauses[1:])):
+        return None
+    return clauses
+
+
+def _matches_coordinate(clause, scope, actors):
+    _, action, target = scope
+    return bool(action and target and clause["action"] == action
+                and "".join(clause["object"].split()).casefold().endswith("".join(target))
+                and (not actors or clause["actor"] in actors))
+
+
 def guarded_candidates(question, hits, *, source_blocks=None):
     offers, _ = guarded_evidence(question, hits, source_blocks=source_blocks)
     return offers
@@ -260,17 +326,33 @@ def guarded_evidence(question, hits, *, source_blocks=None):
                             and not independent_condition(segment, scope, actors)
                             for segment in segments):
             continue
+        units = []
         for segment in segments:
+            parsed = coordinated_duties(segment) if temporal else None
+            # Expand only a question with an explicit actor, object and single action.
+            # For unsupported questions the legacy guard remains, with date-ownership
+            # filtering below so a later duty cannot lend its deadline to an earlier one.
+            if (parsed and len(actors) == 1 and scope[1] and scope[2]
+                    and len(scope[0] & _DUTY_ACTIONS) == 1 and not _COORD_UNSAFE.search(question)):
+                units.extend((clause["text"], clause, None) for clause in parsed
+                             if _matches_coordinate(clause, scope, actors))
+            else:
+                units.append((segment, None, parsed))
+        for segment, coordinate, parsed in units:
             if temporal and _CONDITIONAL_BRANCH.search(segment):
                 continue
-            subjects = explicit_actors(segment) if temporal else set()
+            subjects = {coordinate["actor"]} if coordinate else explicit_actors(segment) if temporal else set()
             if ((not temporal and not any(word in segment.casefold() for word in words))
-                    or (scope and not matches_duty(segment, scope))
+                    or (scope and not coordinate and not matches_duty(segment, scope))
                     or (temporal and (len(subjects) > 1 or (actors and actors != subjects)))
                     or (temporal and (NON_DUTY.search(segment) or not DUTY.search(segment)))):
                 continue
             span = {**block, "text": segment}
-            quotes = candidates(question, [span])
+            if coordinate:
+                quotes = ([{"id": block["id"], "quote": coordinate["deadline"], "context": segment[:380]}]
+                          if coordinate["deadline"] else [])
+            else:
+                quotes = candidates(question, [span])
             if not quotes:
                 continue
             if links and block["id"] in retrieved_ids:
@@ -300,7 +382,9 @@ def guarded_evidence(question, hits, *, source_blocks=None):
                     continue
                 if temporal:
                     deadline_blocks.setdefault(deadline, block)
-                if block["id"] in retrieved_ids and (not temporal or deadline not in retrieved_deadlines):
+                owned = (not parsed or any(clause["deadline"] == quote and _matches_coordinate(clause, scope, actors)
+                                           for clause in parsed))
+                if owned and block["id"] in retrieved_ids and (not temporal or deadline not in retrieved_deadlines):
                     offers.append(offer)
                     if temporal:
                         retrieved_deadlines.add(deadline)
