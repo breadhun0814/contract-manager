@@ -374,6 +374,21 @@ def literal_object_related(noun, literal_object):
     return "".join(literal_object).casefold() in "".join(noun.casefold().split())
 
 
+def literal_object_in_segment(segment, literal_object):
+    """Recognize spacing variants for conflict checks, never to offer a quote."""
+    target = "".join(literal_object).casefold()
+    tokens = re.findall(r"[A-Za-z0-9가-힣]+", segment.casefold())
+    for start in range(len(tokens)):
+        compact = ""
+        for token in tokens[start:start + 8]:
+            compact += token
+            if compact == target or re.sub(r"[을를]$", "", compact) == target:
+                return True
+            if not target.startswith(compact):
+                break
+    return False
+
+
 def _matches_coordinate(clause, scope, actors, literal_object=None):
     _, action, target = scope
     if literal_object:
@@ -470,6 +485,18 @@ def guarded_evidence(question, hits, *, source_blocks=None):
         units = []
         for segment in segments:
             parsed = coordinated_duties(segment, allow_single=bool(literal_object)) if temporal else None
+            if temporal and literal_object and (not parsed or len(parsed) == 1):
+                subjects = explicit_actors(segment)
+                if (len(subjects) <= 1 and (not actors or actors == subjects)
+                        and not (_CONDITIONAL_BRANCH.search(segment) or NON_DUTY.search(segment))
+                        and scope[1] in content_words(segment)
+                        and literal_object_in_segment(segment, literal_object)):
+                    for offer in candidates(question, [{**block, "text": segment}]):
+                        key = calendar_deadline_key(offer["quote"]) if re.match(_CALENDAR_DATE, offer["quote"]) else offer["quote"]
+                        if key is None:
+                            return [], []
+                        if not needs_calendar_date or not isinstance(key, str):
+                            deadline_blocks.setdefault(key, block)
             # Expand only a question with an explicit actor, object and single action.
             # For unsupported questions the legacy guard remains, with date-ownership
             # filtering below so a later duty cannot lend its deadline to an earlier one.

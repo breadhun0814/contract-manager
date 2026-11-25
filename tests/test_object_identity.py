@@ -53,6 +53,10 @@ class ObjectIdentityTests(unittest.TestCase):
         self.assertEqual(offers, [])
         self.assertEqual([ref["id"] for ref in review], [1, 2])
 
+    def test_untyped_relative_deadline_is_still_checked_for_conflicts(self):
+        raw = self.source + "\n임차인은 검수 후 5영업일 이내 해외 영업 검사 기록을 제출한다."
+        self.assertEqual(self.inspect(raw, first_only=True)[0], [])
+
     def test_actor_free_queries_do_not_pick_between_two_actors_deadlines(self):
         raw = self.source + "\n임대인은 2212-06-27까지 해외영업검사기록을 제출한다."
         self.assertEqual(self.inspect(raw, "해외영업검사기록 제출일은?")[0], [])
