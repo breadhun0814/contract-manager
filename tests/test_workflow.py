@@ -382,6 +382,68 @@ class WorkflowTests(unittest.TestCase):
                     else:
                         choose.assert_not_called()
 
+    def test_action_forms_keep_denials_and_conflicts_scoped_to_the_selected_version(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = "운영자는 2093-09-23까지 센서 배열도를 등록합니다."
+        original = self.upload_version("formal-action.txt", raw.encode())
+        question = {"text": "운영자는 센서 배열도를 언제까지 등록해야하나요?"}
+        model = FirstOfferModel()
+        with (patch("ai_routes.provider", return_value=model) as factory,
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}),
+              patch("ai_routes.search", side_effect=lambda *args: args[3][:1])):
+            self.assertEqual(self.post(f"/versions/{original}/ask", question, self.other).status_code, 404)
+            factory.assert_not_called()
+            answer = self.post(f"/versions/{original}/ask", question).json()
+            self.assertTrue(answer["verified_answer"])
+            self.assertEqual(answer["answer"], "2093-09-23까지")
+            label_source = "운영자는 2093-09-23까지 센서 배열도에 「등록합니다」 문구를 표기한다."
+            label_version = self.upload_version("quoted-action-label.txt", label_source.encode())
+            with patch.object(model, "choose", wraps=model.choose) as choose:
+                label_answer = self.post(f"/versions/{label_version}/ask", question).json()
+                self.assertFalse(label_answer["verified_answer"])
+                self.assertEqual(label_answer["refs"][0]["text"], label_source)
+                choose.assert_not_called()
+            for index, suffix in enumerate(("운영자는 센서 배열도를 등록하지아니한다.",
+                                             "운영자는 2093-09-27까지 센서 배열도를 등록해야한다.")):
+                version = self.upload_version(f"formal-conflict-{index}.txt", (raw + "\n" + suffix).encode())
+                with self.subTest(suffix=suffix), patch.object(model, "choose", wraps=model.choose) as choose:
+                    response = self.post(f"/versions/{version}/ask", question)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertFalse(response.json()["verified_answer"])
+                    self.assertEqual([ref["id"] for ref in response.json()["refs"]], [1, 2])
+                    choose.assert_not_called()
+            self.assertTrue(self.post(f"/versions/{original}/ask", question).json()["verified_answer"])
+
+    def test_action_forms_use_the_latest_ocr_correction_without_rewriting_the_original(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = "운영자는 2093-09-23까지 센서 배열도를 등록합니다."
+        version = self.upload_version("formal-ocr-synthetic.txt", raw.encode())
+        with transaction(self.engine) as connection:
+            connection.execute(versions.update().where(versions.c.id == version).values(
+                state="parsed_ocr", blocks=[{"id": 1, "text": raw, "page": 1, "box": [0, 0, 100, 20],
+                                             "source": "ocr", "engine": "synthetic-action-test", "language": "kor"}]))
+        model = FirstOfferModel()
+        question = {"text": "운영자는 센서 배열도를 언제까지 등록합니까?"}
+        with (patch("ai_routes.provider", return_value=model),
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}),
+              patch("ai_routes.search", side_effect=lambda *args: args[3][:1])):
+            self.assertTrue(self.post(f"/versions/{version}/ask", question).json()["verified_answer"])
+            corrected = raw + " 운영자는 센서 배열도를 등록하지아니한다."
+            self.post(f"/versions/{version}/ocr/1/corrections", {"text": corrected, "reason": "합성 부정문 대조"}).raise_for_status()
+            with patch.object(model, "choose", wraps=model.choose) as choose:
+                result = self.post(f"/versions/{version}/ask", question).json()
+                self.assertFalse(result["verified_answer"])
+                self.assertEqual(result["refs"][0]["text"], corrected)
+                self.assertEqual(result["refs"][0]["correction_id"], 1)
+                choose.assert_not_called()
+            with self.engine.connect() as connection:
+                original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
+            self.assertEqual(original[0]["text"], raw)
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

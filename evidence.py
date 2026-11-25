@@ -46,9 +46,21 @@ _CONDITIONAL_BRANCH = re.compile(
     r"(?<![가-힣])시(?:에만|에는|에|만)?(?![가-힣])|"
     r"(?:하면|되면|한다면|된다면|않으면|없으면|있으면)(?![가-힣])"
 )
-_ACTION_ENDING = re.compile(r"(?:하여야하는|해야하는|하여서는|해서는|해선|하여야|해야|하는지|하는가|하도록|한다|하는|하며|하고|하되|하지|할)$")
+_ACTION_MODIFIERS = r"(?:하여야하는|해야하는|하여서는|해서는|해선|하여야|해야|하는지|하는가|하도록|한다|하는|하며|하고|하되|하지|할)"
+_ACTION_ENDING = re.compile(_ACTION_MODIFIERS + "$")
 _DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split())
 ACTION_TERMS = {"반납": "반환", "송부": "발송"}
+_ACTION_DECLARATIVE = (
+    r"(?:한다|합니다|(?:하여야|해야)\s*(?:한다|합니다)|"
+    r"하지\s*(?:않(?:는다|습니다)|아니(?:한다|합니다))|"
+    r"할\s*(?:필요가\s*없다|수\s*없다)|"
+    r"(?:해서는|하여서는|해선)\s*(?:안|아니)\s*된다)"
+)
+_ACTION_QUESTION = r"(?:하나요|합니까|하는지(?:요)?|하는가(?:요)?|(?:해야|하여야)\s*(?:하나요|합니까|하는가|하는지))"
+_ACTION_FORM = re.compile(
+    r"(?P<action>" + "|".join(sorted(_DUTY_ACTIONS)) + r")"
+    + rf"(?:{_ACTION_DECLARATIVE}|{_ACTION_QUESTION}|{_ACTION_MODIFIERS})"
+)
 _DUTY_REFERENCE = re.compile(
     r"(?<![가-힣])(?:위|이|해당|상기)\s*(?:(?P<action>"
     + "|".join(sorted(_DUTY_ACTIONS))
@@ -57,8 +69,7 @@ _DUTY_REFERENCE = re.compile(
 _SEPARATE_DUTY = re.compile(
     r"(?P<object>[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,3})[을를]\s+(?P<action>"
     + "|".join(sorted(_DUTY_ACTIONS))
-    + r")(?:한다|하여야\s*한다|해야\s*한다|하지\s*않는다|할\s*필요가\s*없다|할\s*수\s*없다|"
-      r"(?:해서는|하여서는|해선)\s*안\s*된다)[.!?。]?"
+    + r")" + _ACTION_DECLARATIVE + r"[.!?。]?"
 )
 _UNSPECIFIED_OBJECT = re.compile(r"^(?:이것|그것|저것|위|이|그|저|해당|상기|본|동|동일|앞의)(?:\s|$)")
 _GENERIC_OBJECTS = {"서류", "문서", "자료", "물품", "업무", "의무", "기한", "일정"}
@@ -77,9 +88,38 @@ _DUTY_DENIAL = re.compile(
 _QUESTION_NOISE = (GENERIC - _DUTY_ACTIONS) | set("정확한 정확히 구체적인 알려줘 알려주세요 알려줄 언제까지인지 언제까지인가요".split())
 
 
+def _quotation_parts(text):
+    """Yield literal quotations separately in one pass, including an unclosed tail."""
+    pairs = {'"': '"', "'": "'", "“": "”", "‘": "’", "「": "」", "『": "』"}
+    stack = []
+    start = 0
+    for index, character in enumerate(text):
+        if stack and character == stack[-1]:
+            stack.pop()
+            if not stack:
+                yield text[start:index], True
+                start = index + 1
+        elif character in pairs:
+            if (character == "'" and index and index + 1 < len(text)
+                    and text[index - 1].isalnum() and text[index + 1].isalnum()):
+                continue
+            if not stack:
+                yield text[start:index], False
+                start = index + 1
+            stack.append(pairs[character])
+    yield text[start:], bool(stack)
+
+
 def content_words(text):
-    terms = [PARTICLE.sub("", _ACTION_ENDING.sub("", token))
-             for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", text.casefold())]
+    # Only whole, known action forms are folded. Action-prefixed nouns such as
+    # 등록번호 or 보고서, quoted verb labels, and past records are not action stems.
+    terms = []
+    for part, quoted in _quotation_parts(text.casefold()):
+        for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", part):
+            if found := _ACTION_FORM.fullmatch(token):
+                terms.append(token if quoted else found["action"])
+            else:
+                terms.append(PARTICLE.sub("", _ACTION_ENDING.sub("", token)))
     return [ACTION_TERMS.get(term, term) for term in terms]
 
 
