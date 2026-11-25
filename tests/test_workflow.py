@@ -491,6 +491,56 @@ class WorkflowTests(unittest.TestCase):
                 original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
             self.assertEqual(original[0]["text"], raw)
 
+    def test_documentary_dates_follow_latest_ocr_deadline_correction(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = "구매자는 2162-03-12에 작성한 성분 일람표를 제출한다."
+        version = self.upload_version("synthetic-event-date.txt", raw.encode())
+        with transaction(self.engine) as connection:
+            connection.execute(versions.update().where(versions.c.id == version).values(
+                state="parsed_ocr", blocks=[{"id": 1, "text": raw, "page": 1, "box": [0, 0, 100, 20],
+                                             "source": "ocr", "engine": "synthetic-date-role", "language": "kor"}]))
+        model = FirstOfferModel()
+        question = {"text": "구매자의 성분 일람표 제출 기한은?"}
+        with (patch("ai_routes.provider", return_value=model),
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False})):
+            with patch.object(model, "choose", wraps=model.choose) as choose:
+                self.assertFalse(self.post(f"/versions/{version}/ask", question).json()["verified_answer"])
+                choose.assert_not_called()
+            corrected = raw.replace("제출한다", "2162-05-21까지 제출한다")
+            self.post(f"/versions/{version}/ocr/1/corrections", {"text": corrected, "reason": "합성 기한 대조"}).raise_for_status()
+            result = self.post(f"/versions/{version}/ask", question).json()
+            self.assertTrue(result["verified_answer"])
+            self.assertEqual(result["answer"], "2162-05-21까지")
+            self.assertEqual((result["refs"][0]["text"], result["refs"][0]["correction_id"]), (corrected, 1))
+            with self.engine.connect() as connection:
+                original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
+            self.assertEqual(original[0]["text"], raw)
+
+    def test_company_subjects_and_full_source_conflicts_remain_access_and_version_scoped(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = ("주식회사 자작정밀은 2162-05-21까지 성분 일람표를 제출한다.\n"
+               "주식회사 구름정밀은 2162-03-12까지 성분 일람표를 제출한다.")
+        original = self.upload_version("synthetic-companies.txt", raw.encode())
+        conflict = self.upload_version("synthetic-company-conflict.txt",
+            (raw + "\n주식회사 자작정밀은 2162-06-25까지 성분 일람표를 제출한다.").encode())
+        question = {"text": "주식회사 자작정밀의 성분 일람표 제출 기한은?"}
+        with (patch("ai_routes.provider", return_value=FirstOfferModel()) as factory,
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}),
+              patch("ai_routes.search", side_effect=lambda *args: args[3][:1])):
+            self.assertEqual(self.post(f"/versions/{original}/ask", question, self.other).status_code, 404)
+            factory.assert_not_called()
+            result = self.post(f"/versions/{original}/ask", question).json()
+            self.assertTrue(result["verified_answer"])
+            self.assertEqual(result["answer"], "2162-05-21까지")
+            result = self.post(f"/versions/{conflict}/ask", question).json()
+            self.assertFalse(result["verified_answer"])
+            self.assertEqual([ref["id"] for ref in result["refs"]], [1, 3])
+            self.assertTrue(self.post(f"/versions/{original}/ask", question).json()["verified_answer"])
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

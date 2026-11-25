@@ -31,14 +31,16 @@ NON_DUTY = re.compile(
 DUTY = re.compile(r"기한|시한|마감|까지|이내|즉시|\d\s*일\s*안|해야\s*한|하여야|책임|의무|제출한|발송한|통지한|보관한")
 _ACTOR_NAME = (
     r"(?<![A-Za-z0-9가-힣])(?P<actor>"
+    r"(?:주식회사|유한책임회사|유한회사|합자회사|합명회사)[ \t]*[가-힣A-Za-z0-9]{1,24}|"
+    r"[가-힣A-Za-z][가-힣A-Za-z0-9]{0,23}(?:주식회사|유한회사|회사|법인|공단|연구소)|"
     r"[가-힣]{1,12}[ \t]+(?:담당자|책임자|관리자)|"
     r"[가-힣]{2,12}[ \t]+[가-힣]{2,12}(?:협의회|위원회|사업소|센터|팀|실|부|반)|"
     r"[가-힣]{2,16}(?:협의회|위원회|사업소|업체|담당자|책임자|관리자|센터|팀|실|부|반)|"
     r"발주자|공급자|수급인|수탁자|위탁자|임차인|임대인|매수인|매도인|구매자|운영자|채권자|채무자|갑|을"
     r")"
 )
-_ACTOR = re.compile(_ACTOR_NAME + r"(?:은|는|이|가)(?![가-힣])")
-_QUESTION_ACTOR = re.compile(_ACTOR_NAME + r"(?:은|는|이|가|의)(?![가-힣])")
+_ACTOR = re.compile(_ACTOR_NAME + r"(?<!에게)(?<!한테)(?:은|는|이|가)(?![가-힣])")
+_QUESTION_ACTOR = re.compile(_ACTOR_NAME + r"(?<!에게)(?<!한테)(?:은|는|이|가|의)(?![가-힣])")
 _EXEMPT_SUBJECT = re.compile(r"면제\s*(?:받은|된|대상)|제외된\s*(?:경우|대상)|예외\s*적용\s*대상")
 _CONDITIONAL_BRANCH = re.compile(
     r"경우|다만|불구하고|한하여|한해서|"
@@ -60,6 +62,10 @@ _ACTION_QUESTION = r"(?:하나요|합니까|하는지(?:요)?|하는가(?:요)?|
 _ACTION_FORM = re.compile(
     r"(?P<action>" + "|".join(sorted(_DUTY_ACTIONS)) + r")"
     + rf"(?:{_ACTION_DECLARATIVE}|{_ACTION_QUESTION}|{_ACTION_MODIFIERS})"
+)
+_AFFIRMATIVE_DUTY = re.compile(
+    r"(?<![가-힣])(?:" + "|".join(sorted(_DUTY_ACTIONS))
+    + r")(?:한다|합니다|(?:해야|하여야)\s*(?:한다|합니다))[.。]?$"
 )
 _DUTY_REFERENCE = re.compile(
     r"(?<![가-힣])(?:위|이|해당|상기)\s*(?:(?P<action>"
@@ -191,13 +197,35 @@ def explicit_actors(text, *, question=False):
     return {re.sub(r"\s+", "", match["actor"]) for match in pattern.finditer(unquoted)}
 
 
+_DOCUMENT_EVENT = (
+    r"(?:(?:작성|발급|접수|수령|검토|점검|서명|체결|제정|개정|갱신|완료|기록|통지|제출|검수)(?:한|된)"
+    r"|발급받은|교부받은)(?![가-힣])"
+)
+_EVENT_ON_DATE = re.compile(r"\s*에\s*" + _DOCUMENT_EVENT)
+_EVENT_BY_DATE = re.compile(r"\s*" + _DOCUMENT_EVENT)
+_DOCUMENT_DATE_LABEL = re.compile(r"\s*자(?=\s|공문|문서|계약서|통지서|합의서|보고서)")
+
+
+def _document_date(match, text):
+    """Exclude an explicit document/event date, without inferring a due date.
+
+    'DATE에 작성한 목록' and 'DATE자 공문' describe documents; 'DATE에
+    제출한다' still states the requested performance date and must be retained.
+    """
+    if not re.match(_CALENDAR_DATE, match.group()):
+        return False
+    tail = text[match.end():]
+    return bool(_EVENT_ON_DATE.match(tail) or _DOCUMENT_DATE_LABEL.match(tail)
+                or (match.group().endswith(("까지", "이전", "이후")) and _EVENT_BY_DATE.match(tail)))
+
+
 def candidates(question, hits):
     temporal = bool(_TIME_QUESTION.search(question) or _CALENDAR_REQUEST.search(question))
     choices = []
     for block in hits:
         text = block["text"]
         if temporal:
-            snippets = (match.group() for match in _EXPRESSIONS.finditer(text))
+            snippets = (match.group() for match in _EXPRESSIONS.finditer(text) if not _document_date(match, text))
         else:
             snippets = (line.strip()[:350] for line in ENDING.split(text))
         for quote in snippets:
@@ -345,7 +373,8 @@ def guarded_evidence(question, hits, *, source_blocks=None):
             if ((not temporal and not any(word in segment.casefold() for word in words))
                     or (scope and not coordinate and not matches_duty(segment, scope))
                     or (temporal and (len(subjects) > 1 or (actors and actors != subjects)))
-                    or (temporal and (NON_DUTY.search(segment) or not DUTY.search(segment)))):
+                    or (temporal and (NON_DUTY.search(segment)
+                                      or not (DUTY.search(segment) or _AFFIRMATIVE_DUTY.search(segment))))):
                 continue
             span = {**block, "text": segment}
             if coordinate:
