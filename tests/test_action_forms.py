@@ -66,6 +66,10 @@ class ActionFormsTests(unittest.TestCase):
                     self.assertEqual(self.inspect(source)[0], [])
         unclosed = "운영자는 2093-09-23까지 센서 배열도에 「등록합니다 문구를 표기한다."
         self.assertEqual(self.inspect(unclosed)[0], [])
+        for prefix, suffix in (("에", "라는"), ("에 ", "를"), ("에", "라는 ")):
+            source = f"운영자는 2093-09-23까지 센서 배열도{prefix}'등록합니다'{suffix} 문구를 표기한다."
+            self.assertEqual(self.inspect(source)[0], [])
+        self.assertEqual(content_words("buyer's 등록합니다")[-1], "등록")
 
     def test_quoted_actor_and_object_names_keep_an_unquoted_duty(self):
         source = "“운영자”는 2093-09-23까지 「센서 배열도」를 등록합니다."

@@ -101,6 +101,7 @@ def _quotation_parts(text):
                 start = index + 1
         elif character in pairs:
             if (character == "'" and index and index + 1 < len(text)
+                    and text[index - 1].isascii() and text[index + 1].isascii()
                     and text[index - 1].isalnum() and text[index + 1].isalnum()):
                 continue
             if not stack:
