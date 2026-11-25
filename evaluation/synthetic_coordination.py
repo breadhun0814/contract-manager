@@ -7,11 +7,11 @@ actors and dates but the same structural families. Do not tune on confirmation.
 
 def cases(suite):
     if suite == "development":
-        actor, other, obj, second = "구매자", "공급자", "검수 명세서", "출하 명단"
+        actor, other, obj, second = "구매자", "공급자", "검수 명세서", "출하 명부"
         first, last = "2104-05-14까지", "2104-06-23까지"
         action, another = "송부", "보관"
     elif suite == "confirmation":
-        actor, other, obj, second = "위탁자", "수탁자", "정산 확인증", "수선 장부"
+        actor, other, obj, second = "위탁자", "수탁자", "정산 확인서", "수선 장부"
         first, last = "2113-08-17까지", "2113-09-26까지"
         action, another = "제출", "반환"
     else:
@@ -60,3 +60,4 @@ def cases(suite):
     # Replace the helper's possessive placeholder with a truly actor-free query.
     rows[17]["question"] = f"{obj} {action} 기한은?"
     return rows
+
