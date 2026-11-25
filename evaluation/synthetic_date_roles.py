@@ -39,7 +39,7 @@ def cases(suite):
         add("dated_document_and_due_" + document,
             f"구매자는 {event}자 {document}에 따라 {due}까지 {noun}를 제출한다.", due + "까지")
         add("dated_document_only_" + document,
-            f"구매자는 {noun} 제출 기한을 안내한 {event}자 {document}를 보관한다.")
+            f"구매자는 {noun} 제출 기한을 안내한 {event}자 {document}{'을' if document == '공문' else '를'} 보관한다.")
     for actor, other in companies:
         add("company_own_date_" + actor,
             f"{subject(actor)} {due}까지 {noun}를 제출한다.\n{subject(other)} {event}까지 {noun}를 제출한다.", due + "까지", actor)
