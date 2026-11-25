@@ -25,6 +25,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cycles", type=int, default=5)
+    parser.add_argument("--compound-questions", action="store_true")
     args = parser.parse_args()
     if args.output.exists() or not 1 <= args.cycles <= 20:
         parser.error("새 출력 경로와 1-20 주기를 지정하세요.")
@@ -35,6 +36,7 @@ def main():
     os.environ.update(AI_ALLOW_OPENAI="0", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     started = perf_counter()
     report = {"synthetic": True, "actual_qwen_e5": True, "synthetic_ocr_metadata": True,
+              "compound_questions": args.compound_questions,
               "cycles": args.cycles, "completed_cycles": 0, "queries": 0, "verified_citations": 0,
               "guarded_abstentions": 0, "unauthorized_queries": 0, "stale_corrections": 0,
               "passed": False, **source_metadata(__file__)}
@@ -50,8 +52,10 @@ def main():
                 login = client.post("/api/login", json={"name": "outside", "password": "fiction-date-role-password"})
                 login.raise_for_status()
                 outside = {"Authorization": "Bearer " + login.json()["token"]}
+                question = {"text": ("주식회사 가람기술의 성분 일람표 제출일은?" if args.compound_questions
+                                     else "주식회사 가람기술의 성분 일람표 제출 기한은?")}
                 def query(version, correction, expected):
-                    response = client.post(f"/api/versions/{version}/ask", json={"text": "주식회사 가람기술의 성분 일람표 제출 기한은?"})
+                    response = client.post(f"/api/versions/{version}/ask", json=question)
                     response.raise_for_status()
                     result = response.json()
                     assert result["verified_answer"] is bool(expected), result
@@ -98,7 +102,7 @@ def main():
                     new.raise_for_status()
                     query(new.json()["version"], 0, last + "까지")
                     query(version, 5, "")
-                    denied = client.post(f"/api/versions/{version}/ask", headers=outside, json={"text": "주식회사 가람기술의 성분 일람표 제출 기한은?"})
+                    denied = client.post(f"/api/versions/{version}/ask", headers=outside, json=question)
                     assert denied.status_code == 404, denied.text
                     report["unauthorized_queries"] += 1
                     with transaction(engine) as connection:
