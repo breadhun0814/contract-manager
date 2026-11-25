@@ -13,6 +13,8 @@
 ZIP만 받았다면 그 폴더로 설치하고, Git 이력이 필요하면 별도 폴더에 복제해 후속 코드를 통합해줘.
 로컬 ZIP에는 Git 이력이 없으므로 함께 전달받은 DELIVERY-20261125.json의 커밋·파일 해시와
 문서의 검증 코드 범위를 확인하고, 필요하면 별도 개발 브랜치에 적용해줘.
+외부 전달 목록이 없다면 ZIP 안 evaluation/continuation-final-20261125.json의
+code_commit과 runtime_files_sha256_lf를 확인해줘. Git 이력 없이도 설치·앱 실행은 진행할 수 있어.
 
 1. AGENTS.md, HANDOFF.md, CONTINUE_PROMPT.md, PLAN.md, README.md와
    evaluation/VERIFICATION.md를 읽고 진행해줘.
