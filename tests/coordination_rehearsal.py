@@ -85,7 +85,7 @@ def main():
                         (raw + f"\n임차인은 {revised}까지 점유 증서를 송부한다.", ""),
                     ]
                     for correction, (text, expected) in enumerate(amendments, 1):
-                        response = client.post(path, json={"text": text, "previous_id": correction - 1,
+                        response = client.post(path, json={"text": text, "previous_id": correction - 1 or None,
                                                            "reason": "합성 병렬 의무 대조"})
                         response.raise_for_status()
                         query(version, correction, expected)
