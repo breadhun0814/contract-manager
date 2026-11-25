@@ -107,3 +107,65 @@ class SnapshotTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "파일 경로"):
                     restore_local(archive, target)
                 self.assertFalse(target.exists())
+
+    def test_restored_app_requires_login_again_and_preserves_accounts_and_contracts(self):
+        from fastapi.testclient import TestClient
+        from api import create_app
+        from manage import create_user
+        from store import configure, metadata, transaction
+        source = self.root / "app.sqlite"
+        url = "sqlite:///" + source.as_posix()
+        engine = configure(url)
+        metadata.create_all(engine)
+        try:
+            with transaction(engine) as connection:
+                create_user(connection, "fiction", "synthetic-session-password", "reviewer")
+            with TestClient(create_app(engine)) as client:
+                login_data = {"name": "fiction", "password": "synthetic-session-password"}
+                tokens = [client.post("/api/login", json=login_data).json()["token"] for _ in range(2)]
+                headers = {"Authorization": "Bearer " + tokens[0]}
+                created = client.post("/api/contracts", headers=headers,
+                    data={"info": json.dumps({"title": "가상 세션 복원"})},
+                    files={"file": ("fiction.txt", "매수인은 2097-03-17까지 보증금을 지급한다.".encode())})
+                created.raise_for_status()
+                before = client.get("/api/contracts", headers=headers).json()
+        finally:
+            engine.dispose()
+        original = hashlib.sha256(source.read_bytes()).hexdigest()
+        archive = self.root / "sessions.zip"
+        backup_local(archive, url, self.checkpoint, self.index)
+        target = self.root / "restored-app"
+        restore_local(archive, target)
+        self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original)
+        restored = configure("sqlite:///" + (target / "database.sqlite").as_posix())
+        try:
+            with TestClient(create_app(restored)) as client:
+                for token in tokens:
+                    self.assertEqual(client.get("/api/contracts", headers={"Authorization": "Bearer " + token}).status_code, 401)
+                login = client.post("/api/login", json=login_data)
+                self.assertEqual(login.status_code, 200)
+                self.assertEqual(client.get("/api/contracts", headers={"Authorization": "Bearer " + login.json()["token"]}).json(), before)
+        finally:
+            restored.dispose()
+
+    def test_restore_clears_only_primary_sessions_and_keeps_checkpoint_and_index_bytes(self):
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("CREATE TABLE sessions (digest TEXT)")
+            connection.execute("INSERT INTO sessions VALUES ('synthetic-app-session')")
+        with closing(sqlite3.connect(self.checkpoint)) as connection, connection:
+            connection.execute("CREATE TABLE sessions (value TEXT)")
+            connection.execute("INSERT INTO sessions VALUES ('synthetic-analysis-state')")
+        self.index.mkdir()
+        (self.index / "meta.json").write_bytes(b'{"fictional":"retained"}')
+        archive = self.root / "session-stores.zip"
+        backup_local(archive, self.url, self.checkpoint, self.index)
+        original = self.database.read_bytes()
+        target = self.root / "session-restored"
+        restore_local(archive, target)
+        with closing(sqlite3.connect(target / "database.sqlite")) as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 0)
+            self.assertEqual(connection.execute("SELECT value FROM fictional").fetchone()[0], "retained")
+        with ZipFile(archive) as package:
+            self.assertEqual((target / "analysis.sqlite").read_bytes(), package.read("analysis.sqlite"))
+            self.assertEqual((target / "qdrant/meta.json").read_bytes(), package.read("qdrant/meta.json"))
+        self.assertEqual(self.database.read_bytes(), original)

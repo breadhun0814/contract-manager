@@ -238,6 +238,8 @@ $env:AI_INDEX_PATH = 'runs/demo-qdrant'
 
 백업은 원본·증빙을 담은 SQLite DB와 존재하는 분석 저장소를 함께 복사합니다. 복원 명령은 ZIP의 파일 경로·크기·체크섬과 SQLite 읽기 상태를 검사하고 새 폴더에 복원합니다. ZIP에는 계약과 계정 데이터가 포함되므로 접근 권한이 있는 저장 위치에서 관리하세요. 다른 컴퓨터에서 복원한 폴더로 앱을 시작하는 명령은 [HANDOFF.md](HANDOFF.md)에 있습니다.
 
+복원은 체크섬 검사를 마친 앱 DB 복사본의 로그인 세션을 비웁니다. 계정과 비밀번호는 유지되며 새로 로그인해야 합니다. 원본 DB·백업 ZIP·분석 체크포인트·검색 인덱스는 이 세션 정리로 바뀌지 않습니다. 체크섬은 백업 안의 파일을 검증한 값이므로, 세션을 비운 복원 앱 DB의 전체 파일 해시는 백업 값과 다를 수 있습니다.
+
 ### 운영 DB
 
 제품 DB에서 `ENABLE_DEMO=0`을 사용하고 초기 관리자 계정은 `python manage.py create-user <name> admin`으로 만듭니다. 앱의 **설정**에서 역할이 지정된 계정과 계약별 접근을 관리합니다. PostgreSQL을 사용할 때는 `python -m pip install -r requirements-postgres.txt`를 실행하고 `DATABASE_URL`에 PostgreSQL 연결을 설정한 뒤 `python manage.py upgrade`를 실행합니다.

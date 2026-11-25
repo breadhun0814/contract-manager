@@ -177,6 +177,11 @@ def restore_local(archive, destination):
                     with closing(sqlite3.connect(sqlite.as_uri() + "?mode=ro", uri=True)) as connection:
                         if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                             raise ValueError("복원한 SQLite 파일 검사에 실패했습니다.")
+            # Checksums above cover the archived bytes. Only the verified copy is changed:
+            # a restored installation keeps accounts, but must issue new login sessions.
+            with closing(sqlite3.connect(stage / PRIMARY)) as connection, connection:
+                if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions' COLLATE NOCASE").fetchone():
+                    connection.execute("DELETE FROM sessions")
             if destination.exists():
                 raise ValueError("복원 대상 폴더가 이미 존재합니다.")
             stage.rename(destination)
