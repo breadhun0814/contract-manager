@@ -541,6 +541,25 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual([ref["id"] for ref in result["refs"]], [1, 3])
             self.assertTrue(self.post(f"/versions/{original}/ask", question).json()["verified_answer"])
 
+    def test_compound_deadline_question_preserves_actor_access_and_exact_quote(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        model = FirstOfferModel()
+        question = {"text": "구매자의 대금 지급일은?"}
+        with (patch("ai_routes.provider", return_value=model) as factory,
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False})):
+            self.assertEqual(self.post(f"/versions/{self.version}/ask", question, self.other).status_code, 404)
+            factory.assert_not_called()
+            result = self.post(f"/versions/{self.version}/ask", question).json()
+            self.assertTrue(result["verified_answer"])
+            self.assertEqual(result["answer"], "2032-02-29까지")
+            self.assertEqual(result["refs"][0]["text"], self.raw)
+            with patch.object(model, "choose", wraps=model.choose) as choose:
+                result = self.post(f"/versions/{self.version}/ask", {"text": "매도인의 대금 지급일은?"}).json()
+                self.assertFalse(result["verified_answer"])
+                choose.assert_not_called()
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

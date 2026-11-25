@@ -4,7 +4,7 @@ import re
 from datetime import date
 from string import ascii_uppercase
 
-_TIME_QUESTION = re.compile(r"언제|기한|시한|마감|납기|일자|날짜|시점|기일|며칠|몇\s*(?:일|월|시)|기간|얼마\s*안")
+_TIME_QUESTION = re.compile(r"언제|기한|시한|마감|납기|일자|날짜|시점|시기|기일|며칠|몇\s*(?:일|월|시)|기간|얼마\s*안")
 _CALENDAR_REQUEST = re.compile(
     r"(?:달력\s*(?:날짜|일자)|(?:실제|확정된|확정)\s*(?:날짜|일자)|"
     r"(?:날짜|일자)로\s*(?:알려|정리|답해)|연\s*월\s*일로)"
@@ -20,7 +20,7 @@ _EXPRESSIONS = re.compile(
 ENDING = re.compile(r"(?<=[.!?。])\s+|\n+")
 PARTICLE = re.compile(r"(?:으로부터|에서부터|까지는|에게는|으로는|에서는|으로|에까지|에선|에서는|에서|에게|에는|부터|까지|의|은|는|이|가|을|를|에|와|과)$")
 GENERIC = set("""
-언제 기한 시한 마감 마감일 납기 일자 날짜 시점 기일 기간 제출 내야 해야 까지 뭐 몇일 며칠
+언제 기한 시한 마감 마감일 납기 일자 날짜 시점 시기 기일 기간 제출 내야 해야 까지 뭐 몇일 며칠
 알려 찾아 확정 정해진 있다 있나 있는가 있나요 하나 하나요 주는가 하는가 언제인가 여부 처리
 확인 기록 업무 실시 수행 조항 계약 원문 의무 날일 할까 무슨 어떻게 문단 하는 하는지
 달력 실제 확정된 날짜로 일자로
@@ -52,6 +52,13 @@ _ACTION_MODIFIERS = r"(?:하여야하는|해야하는|하여서는|해서는|해
 _ACTION_ENDING = re.compile(_ACTION_MODIFIERS + "$")
 _DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split())
 ACTION_TERMS = {"반납": "반환", "송부": "발송"}
+_DEADLINE_NOUN = (r"(?P<action>" + "|".join(sorted(_DUTY_ACTIONS))
+                  + r")(?:기한|시한|마감일|마감|일자|날짜|시점|시기|기일|일)")
+_DEADLINE_COMPOUND = re.compile(_DEADLINE_NOUN)
+_COMPOUND_TIME_QUESTION = re.compile(
+    r"(?<![A-Za-z0-9가-힣])" + _DEADLINE_NOUN
+    + r"(?:은|는|이|가|을|를|의)?(?![A-Za-z0-9가-힣])"
+)
 _ACTION_DECLARATIVE = (
     r"(?:한다|합니다|(?:하여야|해야)\s*(?:한다|합니다)|"
     r"하지\s*(?:않(?:는다|습니다)|아니(?:한다|합니다))|"
@@ -117,21 +124,33 @@ def _quotation_parts(text):
     yield text[start:], bool(stack)
 
 
-def content_words(text):
+def content_words(text, *, question=False):
     # Only whole, known action forms are folded. Action-prefixed nouns such as
     # 등록번호 or 보고서, quoted verb labels, and past records are not action stems.
+    tokens = [(token, quoted) for part, quoted in _quotation_parts(text.casefold())
+              for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", part)]
+    last_action = -1
+    if question:
+        for index, (token, quoted) in enumerate(tokens):
+            stem = PARTICLE.sub("", token)
+            if not quoted and (stem in _DUTY_ACTIONS or _ACTION_FORM.fullmatch(token)
+                               or _DEADLINE_COMPOUND.fullmatch(stem)):
+                last_action = index
     terms = []
-    for part, quoted in _quotation_parts(text.casefold()):
-        for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", part):
-            if found := _ACTION_FORM.fullmatch(token):
-                terms.append(token if quoted else found["action"])
-            else:
-                terms.append(PARTICLE.sub("", _ACTION_ENDING.sub("", token)))
+    for index, (token, quoted) in enumerate(tokens):
+        if question and index == last_action and (deadline := _DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", token))):
+            # Expand only the requested final action/date field. Earlier fields can
+            # be object names: 반환일자 명부 제출일 must preserve 반환일자.
+            terms.extend((deadline["action"], "기한"))
+        elif found := _ACTION_FORM.fullmatch(token):
+            terms.append(token if quoted else found["action"])
+        else:
+            terms.append(PARTICLE.sub("", _ACTION_ENDING.sub("", token)))
     return [ACTION_TERMS.get(term, term) for term in terms]
 
 
 def duty_scope(question, actors):
-    words = [word for word in content_words(question) if len(word) >= 2 and word not in _QUESTION_NOISE
+    words = [word for word in content_words(question, question=True) if len(word) >= 2 and word not in _QUESTION_NOISE
              and not any(word in actor for actor in actors)]
     actions = [index for index, word in enumerate(words) if word in _DUTY_ACTIONS]
     action = words[actions[-1]] if actions else None
@@ -219,8 +238,14 @@ def _document_date(match, text):
                 or (match.group().endswith(("까지", "이전", "이후")) and _EVENT_BY_DATE.match(tail)))
 
 
+def temporal_question(question):
+    return bool(_TIME_QUESTION.search(question) or _CALENDAR_REQUEST.search(question)
+                or any(not quoted and _COMPOUND_TIME_QUESTION.search(part)
+                       for part, quoted in _quotation_parts(question)))
+
+
 def candidates(question, hits):
-    temporal = bool(_TIME_QUESTION.search(question) or _CALENDAR_REQUEST.search(question))
+    temporal = temporal_question(question)
     choices = []
     for block in hits:
         text = block["text"]
@@ -310,7 +335,7 @@ def guarded_candidates(question, hits, *, source_blocks=None):
 
 def guarded_evidence(question, hits, *, source_blocks=None):
     needs_calendar_date = bool(_CALENDAR_REQUEST.search(question))
-    temporal = needs_calendar_date or bool(_TIME_QUESTION.search(question))
+    temporal = temporal_question(question)
     words = {word for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", question.casefold())
              if len(word := PARTICLE.sub("", token)) >= 2 and word not in GENERIC}
     if not words:
