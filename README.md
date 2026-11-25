@@ -148,7 +148,7 @@ RAG는 현재 계약과 버전의 검색 결과에서 원문에 있는 구절을
 
 ## 개발 및 평가 재현
 
-현재 전체 회귀는 실제 OCR을 포함해 SQLite 113건 중 111건 통과·PostgreSQL 전용 2건 제외, PostgreSQL 17.12에서 113건 모두 통과했습니다. 실제 Qwen·E5·Tesseract Chrome과 새 폴더 설치·백업 복원을 따로 확인했습니다. 같은 Windows 컴퓨터에서 실행한 검사이며 실제 기업 계약·OpenAI 실호출·Linux·조직 인증·운영 배포는 미검증입니다. [최신 검증 기록](evaluation/VERIFICATION.md)
+2026-11-25 로컬 후속 코드의 전체 회귀는 실제 OCR을 포함해 SQLite 130건 중 128건 통과·PostgreSQL 전용 2건 제외, PostgreSQL 17.12에서 130건 모두 통과했습니다. 실제 Qwen·E5·Tesseract Chrome과 새 폴더 설치·합성 백업 복원도 따로 확인했습니다. 같은 Windows 컴퓨터에서 실행한 검사이며 실제 기업 계약·OpenAI 실호출·Linux·조직 인증·운영 배포는 미검증입니다. 후속 코드는 GitHub에 올리지 않았습니다. [최신 검증 기록](evaluation/VERIFICATION.md)
 
 현재 기한 질의 정책의 고정 CPU 회귀 60건에서는 오답 인용 3→1건, 정답 인용 28→24건, 전체 정답 55→53건으로 바뀌었습니다. 답할 수 있는 질문의 과도한 보류가 늘었으므로 전체 정확도 개선으로 해석하지 않습니다. 이 결과로 최종 시험 사례에 맞춰 규칙을 조정하지 않았습니다. [CPU 비교](evaluation/rag-cpu-comparison-20261124.json)
 

@@ -49,7 +49,18 @@ _CONDITIONAL_BRANCH = re.compile(
 _ACTION_ENDING = re.compile(r"(?:하여야하는|해야하는|하여야|해야|하는지|하는가|하도록|한다|하는|하며|하고|하되|하지|할)$")
 _DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split())
 ACTION_TERMS = {"반납": "반환", "송부": "발송"}
+_DUTY_REFERENCE = re.compile(
+    r"(?<![가-힣])(?:위|이|해당|상기)\s*(?:(?P<action>"
+    + "|".join(sorted(_DUTY_ACTIONS))
+    + r")\s*)?(?:의무|기한)(?:은|는|이|가|을|를|에|의)?(?=[\s,.!?;:。]|$)"
+)
 _QUESTION_NOISE = (GENERIC - _DUTY_ACTIONS) | set("정확한 정확히 구체적인 알려줘 알려주세요 알려줄 언제까지인지 언제까지인가요".split())
+
+
+def refers_to_duty(text, action):
+    return any(match["action"] is None or action is None
+               or ACTION_TERMS.get(match["action"], match["action"]) == action
+               for match in _DUTY_REFERENCE.finditer(text))
 
 
 def content_words(text):
@@ -158,8 +169,19 @@ def guarded_evidence(question, hits, *, source_blocks=None):
             if not quotes:
                 continue
             if links and block["id"] in retrieved_ids:
-                conditions = [links.blocks[item["id"]] for item in links.candidates([{"id": block["id"]}])
-                              if item["kind"] == "reference" or matches_duty(links.blocks[item["id"]]["text"], scope)]
+                references = [{"id": block["id"]}]
+                if titles := links.ambiguous_titles(references):
+                    identifiers = {identifier for title in titles for identifier in links.title_conflicts[title]}
+                    review = [links.blocks[identifier] for identifier in sorted(identifiers, key=links.positions.get)
+                              if identifier != block["id"]]
+                    return [], [block, *review[:3]]
+                # UI suggestion limits must not hide a later relevant exception from this guard.
+                conditions = [links.blocks[item["id"]] for item in links.candidates(references, limit=None)
+                              if (item["kind"] == "reference"
+                                  or matches_duty(links.blocks[item["id"]]["text"], scope)
+                                  or (item["kind"] == "adjacent"
+                                      and links.positions[item["id"]] > links.positions[block["id"]]
+                                      and refers_to_duty(links.blocks[item["id"]]["text"], scope[1])))]
                 if conditions:
                     return [], [block, *conditions[:3]]
             for offer in quotes:

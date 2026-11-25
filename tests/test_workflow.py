@@ -310,6 +310,44 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn("기한·조건·예외를 함께 확인", answer.json()["answer"])
                 choose.assert_not_called()
 
+    def test_ask_defers_unresolved_deadline_references_without_crossing_versions(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+
+        source = "제6조 (검사) 구매자는 2091-08-07까지 정밀 점검표를 제출한다."
+        plain_version = self.upload_version("plain.txt", source.encode())
+        cases = [
+            ([source, "다만 정전이 발생한 경우 위 의무를 면제한다."], [1, 2]),
+            ([source + " 「제출 정지」에 따른다.",
+              "제7조 (제출 정지) 정전인 경우 정밀 점검표를 제출하지 않는다.",
+              "제8조 (제출 정지) 폐업인 경우 정밀 점검표를 제출하지 않는다."], [1, 2, 3]),
+            ([source, *(f"제{n + 10}조 구매자는 정전인 경우 간이 점검표를 제출하지 않는다." for n in range(12)),
+              "제40조 구매자는 정전인 경우 정밀 점검표를 제출하지 않는다."], [1, 14]),
+        ]
+        question = {"text": "구매자의 정밀 점검표 제출 기한은?"}
+        model = FirstOfferModel()
+        with (patch("ai_routes.provider", return_value=model) as factory,
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}),
+              patch("ai_routes.search", side_effect=lambda *args: args[3][:1])):
+            denied = self.post(f"/versions/{plain_version}/ask", question, self.other)
+            self.assertEqual(denied.status_code, 404)
+            factory.assert_not_called()
+            for index, (paragraphs, identifiers) in enumerate(cases):
+                version = self.upload_version(f"reference-{index}.txt", "\n".join(paragraphs).encode())
+                with self.subTest(index=index), patch.object(model, "choose", wraps=model.choose) as choose:
+                    result = self.post(f"/versions/{version}/ask", question)
+                    self.assertEqual(result.status_code, 200, result.text)
+                    self.assertFalse(result.json()["verified_answer"])
+                    self.assertEqual([ref["id"] for ref in result.json()["refs"]], identifiers)
+                    self.assertIn("기한·조건·예외를 함께 확인", result.json()["answer"])
+                    choose.assert_not_called()
+            original = self.post(f"/versions/{plain_version}/ask", question)
+            self.assertEqual(original.status_code, 200, original.text)
+            self.assertTrue(original.json()["verified_answer"])
+            self.assertEqual(original.json()["answer"], "2091-08-07까지")
+            self.assertEqual([ref["id"] for ref in original.json()["refs"]], [1])
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

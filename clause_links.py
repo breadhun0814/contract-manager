@@ -100,6 +100,8 @@ class ClauseLinks:
                          if len(sections) == 1 and sections[0] in self.known}
         ambiguous_titles = {label for label, sections in titles.items()
                             if label not in unique_titles and any(self.by_section[key] for key in sections)}
+        self.title_conflicts = {label: {identifier for key in titles[label] for identifier in self.by_section[key]}
+                                for label in ambiguous_titles}
         self.ambiguous = {identifier: names & ambiguous_titles for identifier, names in named_mentions.items()}
         for identifier, names in named_mentions.items():
             self.mentions[identifier].update(unique_titles[name] for name in names if name in unique_titles)
@@ -120,7 +122,7 @@ class ClauseLinks:
     def ambiguous_titles(self, references):
         return sorted({name for ref in references for name in self.ambiguous.get(ref["id"], ())})[:6]
 
-    def candidates(self, references):
+    def candidates(self, references, *, limit=12):
         included = {ref["id"] for ref in references}
         suggestions = {}
         for identifier in sorted(included):
@@ -175,4 +177,4 @@ class ClauseLinks:
         ordered = sorted(suggestions.keys() - included, key=lambda identifier: (
             {"reference": 0, "adjacent": 1, "topic": 2}[suggestions[identifier]["kind"]], self.positions[identifier]))
         return [{"id": identifier, "page": self.blocks[identifier]["page"], **suggestions[identifier]}
-                for identifier in ordered[:12]]
+                for identifier in ordered[:limit]]
