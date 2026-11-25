@@ -74,6 +74,13 @@ _AFFIRMATIVE_DUTY = re.compile(
     r"(?<![가-힣])(?:" + "|".join(sorted(_DUTY_ACTIONS))
     + r")(?:한다|합니다|(?:해야|하여야)\s*(?:한다|합니다))[.。]?$"
 )
+_NONBINDING_PREDICATE = re.compile(
+    r"(?<![가-힣])(?P<action>" + "|".join(sorted(_DUTY_ACTIONS)) + r")"
+    r"(?:(?:이|가)?\s*가능(?:하다|합니다|함)|"
+    r"(?:할)?\s*(?:권리|권한|선택권)(?:가|이)?\s*있(?:다|습니다|음)|"
+    r"(?:할)?\s*(?:예정|계획|목표)(?:이다|입니다|임)|"
+    r"(?:을|를)?\s*(?:완료했다|완료하였다|완료했습니다|마쳤다|마쳤습니다))[.!?。]?$"
+)
 _DUTY_REFERENCE = re.compile(
     r"(?<![가-힣])(?:위|이|해당|상기)\s*(?:(?P<action>"
     + "|".join(sorted(_DUTY_ACTIONS))
@@ -519,6 +526,8 @@ def guarded_evidence(question, hits, *, source_blocks=None):
                                       or not (DUTY.search(segment) or _AFFIRMATIVE_DUTY.search(segment))))):
                 continue
             span = {**block, "text": segment}
+            nonbinding = _NONBINDING_PREDICATE.search(segment) if temporal else None
+            nonbinding = bool(nonbinding and ACTION_TERMS.get(nonbinding["action"], nonbinding["action"]) == scope[1])
             if coordinate:
                 quotes = ([{"id": block["id"], "quote": coordinate["deadline"], "context": segment[:380]}]
                           if coordinate["deadline"] else [])
@@ -553,8 +562,9 @@ def guarded_evidence(question, hits, *, source_blocks=None):
                     continue
                 if temporal:
                     deadline_blocks.setdefault(deadline, block)
-                owned = (not parsed or any(clause["deadline"] == quote and _matches_coordinate(clause, scope, actors, literal_object)
-                                           for clause in parsed))
+                owned = (not nonbinding and (not parsed or any(
+                    clause["deadline"] == quote and _matches_coordinate(clause, scope, actors, literal_object)
+                    for clause in parsed)))
                 if owned and block["id"] in retrieved_ids and (not temporal or deadline not in retrieved_deadlines):
                     offers.append(offer)
                     if temporal:
