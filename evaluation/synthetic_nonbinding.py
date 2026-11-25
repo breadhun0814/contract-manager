@@ -12,7 +12,7 @@ def cases(suite):
         endings = ((f"{obj}의 {action}{ability_particle} 가능하다", ""),
                    (f"{obj}를 {action}할 권리가 있다", ""),
                    (f"{obj}를 {action}할 예정이다", ""),
-                   (f"{obj}의 {action}을 완료했다", ""),
+                   (f"{obj}의 {action}{'을' if ability_particle == '이' else '를'} 완료했다", ""),
                    (f"{obj}를 {action}한다", date + "까지"),
                    (f"{obj}를 {action}해야 한다", date + "까지"),
                    (f"{obj}를 {action}합니다", date + "까지"))
