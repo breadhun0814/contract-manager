@@ -4,6 +4,8 @@
 
 다른 컴퓨터에서 설치·기존 백업 복원·개발을 이어가려면 [HANDOFF.md](HANDOFF.md)를 먼저 읽으세요. [다음 작업 프롬프트](CONTINUE_PROMPT.md)와 [검증·미실행 기록](evaluation/VERIFICATION.md)을 함께 제공합니다. 실제 계약·로컬 DB·백업·API 키와 기본 모델은 별도로 준비합니다.
 
+11월 25일 후속 변경은 로컬 전달본에만 있습니다. 조건·부정 문단의 기한 인용 검토, 부호를 보존하는 OCR 숫자 대조, 복원 후 재로그인을 보완했습니다. GitHub `main`을 복제한 코드와 전달받은 로컬 ZIP의 차이는 인수인계의 기준 커밋으로 확인하세요.
+
 ## Windows에서 실행
 
 릴리스 ZIP을 실행하려면 Python 3.12가 필요합니다. 압축을 푼 뒤 `contract-manager` 폴더에서 다음 명령을 실행하세요.
@@ -148,9 +150,9 @@ RAG는 현재 계약과 버전의 검색 결과에서 원문에 있는 구절을
 
 ## 개발 및 평가 재현
 
-2026-11-25 로컬 후속 코드의 전체 회귀는 실제 OCR을 포함해 SQLite 130건 중 128건 통과·PostgreSQL 전용 2건 제외, PostgreSQL 17.12에서 130건 모두 통과했습니다. 실제 Qwen·E5·Tesseract Chrome과 새 폴더 설치·합성 백업 복원도 따로 확인했습니다. 같은 Windows 컴퓨터에서 실행한 검사이며 실제 기업 계약·OpenAI 실호출·Linux·조직 인증·운영 배포는 미검증입니다. 후속 코드는 GitHub에 올리지 않았습니다. [최신 검증 기록](evaluation/VERIFICATION.md)
+2026-11-25 최신 로컬 앱 코드의 전체 회귀는 실제 OCR을 포함해 SQLite 157건 중 155건 통과·PostgreSQL 전용 2건 제외, PostgreSQL 17.12에서 157건 모두 통과했습니다. 실제 Qwen·E5·Tesseract Chrome, 최신 코드 ZIP의 새 환경 설치·화면 재빌드·합성 백업 복원도 확인했습니다. 같은 Windows 컴퓨터에서 실행한 검사이며 실제 기업 계약·OpenAI 실호출·Linux·조직 인증·운영 배포는 미검증입니다. 후속 코드는 GitHub에 올리지 않았습니다. [최신 검증 기록](evaluation/VERIFICATION.md)
 
-현재 기한 질의 정책의 고정 CPU 회귀 60건에서는 오답 인용 3→1건, 정답 인용 28→24건, 전체 정답 55→53건으로 바뀌었습니다. 답할 수 있는 질문의 과도한 보류가 늘었으므로 전체 정확도 개선으로 해석하지 않습니다. 이 결과로 최종 시험 사례에 맞춰 규칙을 조정하지 않았습니다. [CPU 비교](evaluation/rag-cpu-comparison-20261124.json)
+고정 CPU 합성 질의60건의 과거 결과는 오답 인용3→1건·정답 인용28→24건·전체 정답55→53건입니다. 11월25일 최신 고정 코드에서는 **전체52/60·정답 인용23/30·답할 수 있는 질문의 보류7건·오답 인용1건**입니다. 같은 환경의 인계 main(a13090e)도 같은 집계여서 이번 수정 전후의 전체 정확도 개선을 확인하지 못했습니다. 집계 뒤 최종 시험 사례에 맞춰 규칙을 조정하지 않았습니다. [이전 CPU 비교](evaluation/rag-cpu-comparison-20261124.json) · [최신 집계와 인계 코드 대조](evaluation/rag-fixed60-final-20261125.json)
 
 ```powershell
 & $ContractPython -m unittest discover -s tests -v
