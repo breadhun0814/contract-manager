@@ -360,6 +360,8 @@ class WorkflowTests(unittest.TestCase):
             (duty + "\n다만 정전인 경우 제출하지 않는다.", False, [1, 2]),
             ("매수인은 2096-07-14까지 교정 기록표를 제출해서는 안 된다.", False, [1]),
             (duty + "\n매수인은 교정 기록표 제출 의무가 없다.", False, [1, 2]),
+            (duty + " 다만 이를 갈음하는 경우 공급자는 예비 부품을 반환한다.", False, [1]),
+            (duty + " 다만 공급자는 이를 대신하여 예비부품을 반환한다.", False, [1]),
         ]
         model = FirstOfferModel()
         with (patch("ai_routes.provider", return_value=model),

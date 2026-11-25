@@ -62,6 +62,14 @@ _SEPARATE_DUTY = re.compile(
 )
 _UNSPECIFIED_OBJECT = re.compile(r"^(?:이것|그것|저것|위|이|그|저|해당|상기|본|동|동일|앞의)(?:\s|$)")
 _GENERIC_OBJECTS = {"서류", "문서", "자료", "물품", "업무", "의무", "기한", "일정"}
+_CONTEXT_REFERENCE = re.compile(
+    r"(?<![가-힣])(?:이를|이에)(?=\s|[,.。]|갈음|대신|따라|해당)|"
+    r"(?<![가-힣])(?:그것|이것)|"
+    r"(?<![가-힣])(?:해당|상기|앞의)(?=\s|의무|기한|문서|서류|자료|조항|경우)|"
+    r"(?<![가-힣])(?:전항|전조|본항|본조)(?=\s|[의에은는이가을를과,.。]|$)|"
+    r"제\s*\d{1,4}\s*(?:조(?:\s*의\s*\d{1,3})?|항)|갈음|"
+    r"(?<![가-힣])대신(?:하여|하는|할|해)?(?=\s|[,.。]|$)"
+)
 _DUTY_DENIAL = re.compile(
     r"하지\s*않|할\s*필요가\s*없|할\s*수\s*없|(?:해서는|하여서는|해선)\s*안\s*(?:되|된)|"
     r"의무(?:는|가)?\s*없|면제|금지"
@@ -109,6 +117,8 @@ def independent_condition(segment, scope, actors=()):
     _, action, target = scope
     compact = re.sub(r"\s+", "", segment).casefold()
     if not target:
+        return False
+    if _CONTEXT_REFERENCE.search(_DUTY_REFERENCE.sub("", segment)):
         return False
     if references := list(_DUTY_REFERENCE.finditer(segment)):
         return bool(action and not any(term in compact for term in target)

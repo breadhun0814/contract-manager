@@ -295,6 +295,22 @@ try {
     await page.locator('blockquote').getByText('2035-01-09까지').waitFor({timeout:90000});
     await page.getByText('원문 인용 후보 · 적용 여부 확인 필요',{exact:true}).waitFor();
     console.log('PASS: background real-model inference, suggested deadline, durable approval, and verified RAG citation.');
+    await page.getByRole('button',{name:'← 계약 목록'}).click();
+    await page.getByLabel('계약명',{exact:true}).fill('가상 지시 범위 대조');
+    const unresolved='매수인은 2096-07-14까지 교정 기록표를 제출한다. 다만 이를 갈음하는 경우 공급자는 예비 부품을 반환한다.';
+    await page.getByLabel('원문 파일').setInputFiles({name:'unresolved-reference.txt',mimeType:'text/plain',buffer:Buffer.from(unresolved)});
+    await page.getByRole('button',{name:'계약 등록',exact:true}).click();
+    await page.getByLabel('질문',{exact:true}).fill('매수인의 교정 기록표 제출 기한은?');
+    const unresolvedResponse=page.waitForResponse(response=>response.url().endsWith('/ask')&&response.request().method()==='POST',
+      {timeout:90000});
+    await page.getByRole('button',{name:'근거 조회',exact:true}).click();
+    const unresolvedResult=await unresolvedResponse;
+    const unresolvedBody=await unresolvedResult.json();
+    assert.equal(unresolvedResult.status(),200,JSON.stringify(unresolvedBody));
+    assert.equal(unresolvedBody.verified_answer,false,JSON.stringify(unresolvedBody));
+    assert.equal(unresolvedBody.refs[0].text,unresolved);
+    await page.getByText(unresolvedBody.answer,{exact:true}).waitFor();
+    console.log('PASS: withheld a date quote when a replacement condition had an unresolved reference.');
   }
   await page.getByRole('button',{name:'검토 대기',exact:true}).click();
   await page.getByLabel('검토 유형').selectOption('deadline');

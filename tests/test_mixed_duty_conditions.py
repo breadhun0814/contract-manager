@@ -131,3 +131,18 @@ class MixedDutyConditionsTests(unittest.TestCase):
         source = self.duty + " 다만 정전인 경우 공급자는 예비 부품을 반환해서는 안 된다."
         offers, _ = self.evaluate(source)
         self.assertEqual([offer["quote"] for offer in offers], ["2096-07-14까지"])
+
+    def test_replacement_or_backward_references_are_not_assumed_independent(self):
+        for antecedent in ("이를 갈음하는 경우", "이에 해당하는 경우", "전항이 적용되는 경우", "제1항이 적용되는 경우"):
+            with self.subTest(antecedent=antecedent):
+                source = self.duty + f" 다만 {antecedent} 공급자는 예비 부품을 반환한다."
+                self.assertEqual(self.evaluate(source)[0], [])
+
+    def test_a_pronoun_inside_the_other_predicate_is_not_part_of_an_object_name(self):
+        source = self.duty + " 다만 공급자는 이를 대신하여 예비부품을 반환한다."
+        self.assertEqual(self.evaluate(source)[0], [])
+
+    def test_a_party_name_containing_replacement_syllables_is_not_a_reference(self):
+        source = self.duty + " 다만 정전인 경우 대신팀은 예비 부품을 반환한다."
+        offers, _ = self.evaluate(source)
+        self.assertEqual([offer["quote"] for offer in offers], ["2096-07-14까지"])

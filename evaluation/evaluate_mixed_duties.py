@@ -41,6 +41,9 @@ def cases():
     yield "prohibition_until_date", question, "매수인은 2096-07-14까지 교정 기록표를 제출해서는 안 된다.", ""
     yield "prohibition_question", "매수인이 교정 기록표를 제출할 수 없는 날짜는?", duty, ""
     yield "another_dutys_prohibition", question, duty + " 다만 정전인 경우 공급자는 예비 부품을 반환해서는 안 된다.", date
+    yield "unresolved_replacement_condition", question, duty + " 다만 이를 갈음하는 경우 공급자는 예비 부품을 반환한다.", ""
+    yield "unresolved_replacement_inside_predicate", question, duty + " 다만 공급자는 이를 대신하여 예비부품을 반환한다.", ""
+    yield "party_name_is_not_replacement", question, duty + " 다만 정전인 경우 대신팀은 예비 부품을 반환한다.", date
 
 
 def main():

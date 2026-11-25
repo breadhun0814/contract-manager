@@ -117,10 +117,14 @@ def main():
                                     "previous_id": 2, "reason": "합성 대상 생략 예외"})
                         report["saved_corrections"] += 1
                         query(version, False, 3)
+                        post(path, {"text": revised + " 다만 이를 갈음하는 경우 공급자는 예비 부품을 반환한다.",
+                                    "previous_id": 3, "reason": "합성 지시 대상 미확정 대조"})
+                        report["saved_corrections"] += 1
+                        query(version, False, 4)
                         stale = client.post(path, json={"text": raw, "previous_id": 1, "reason": "합성 오래된 요청"})
                         assert stale.status_code == 409, stale.text
                         report["stale_correction_rejections"] += 1
-                        query(version, False, 3)
+                        query(version, False, 4)
                         duplicate = client.post(f"/api/contracts/{contract}/versions", files={"file": ("duplicate.txt", raw.encode())})
                         duplicate.raise_for_status()
                         assert duplicate.json()["version"] == version
@@ -130,7 +134,7 @@ def main():
                         next_version.raise_for_status()
                         assert next_version.json()["version"] != version
                         query(next_version.json()["version"], True, 0, first_date)
-                        query(version, False, 3)
+                        query(version, False, 4)
                         denied = client.post(f"/api/versions/{version}/ask", headers=outside_headers, json=question)
                         assert denied.status_code == 404, denied.text
                         report["unauthorized_queries"] += 1
