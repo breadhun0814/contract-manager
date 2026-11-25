@@ -560,6 +560,42 @@ class WorkflowTests(unittest.TestCase):
                 self.assertFalse(result["verified_answer"])
                 choose.assert_not_called()
 
+    def test_literal_objects_follow_ocr_corrections_without_losing_qualifiers(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = "임차인은 2212-03-24까지 해외 영업 검사 기록을 제출한다."
+        version = self.upload_version("synthetic-object-spacing.txt", raw.encode())
+        with transaction(self.engine) as connection:
+            connection.execute(versions.update().where(versions.c.id == version).values(
+                state="parsed_ocr", blocks=[{"id": 1, "text": raw, "page": 1, "box": [0, 0, 100, 20],
+                                             "source": "ocr", "engine": "synthetic-object-identity", "language": "kor"}]))
+        model = FirstOfferModel()
+        question = {"text": "임차인의 해외영업검사기록 제출일은?"}
+        with (patch("ai_routes.provider", return_value=model),
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}),
+              patch("ai_routes.search", side_effect=lambda *args: args[3][:1])):
+            result = self.post(f"/versions/{version}/ask", question).json()
+            self.assertTrue(result["verified_answer"])
+            self.assertEqual(result["answer"], "2212-03-24까지")
+            corrected = raw.replace("해외", "국내")
+            self.post(f"/versions/{version}/ocr/1/corrections", {"text": corrected, "reason": "합성 지역 수식어 대조"}).raise_for_status()
+            with patch.object(model, "choose", wraps=model.choose) as choose:
+                result = self.post(f"/versions/{version}/ask", question).json()
+                self.assertFalse(result["verified_answer"])
+                self.assertEqual(result["refs"][0]["correction_id"], 1)
+                choose.assert_not_called()
+            restored = raw.replace("해외 영업 검사 기록", "해외영업 검사기록").replace("03-24", "05-26")
+            self.post(f"/versions/{version}/ocr/1/corrections", {"text": restored, "previous_id": 1,
+                                                               "reason": "합성 원문 띄어쓰기 대조"}).raise_for_status()
+            result = self.post(f"/versions/{version}/ask", question).json()
+            self.assertTrue(result["verified_answer"])
+            self.assertEqual(result["answer"], "2212-05-26까지")
+            self.assertEqual(result["refs"][0]["correction_id"], 2)
+            with self.engine.connect() as connection:
+                original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
+            self.assertEqual(original[0]["text"], raw)
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

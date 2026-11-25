@@ -178,9 +178,10 @@ def matches_duty(segment, scope):
     return True
 
 
-def independent_condition(segment, scope, actors=()):
+def independent_condition(segment, scope, actors=(), literal_object=None):
     """Recognize only an explicit, complete other duty; unresolved references stay blocked."""
     _, action, target = scope
+    target = literal_object or target
     compact = re.sub(r"\s+", "", segment).casefold()
     if not target:
         return False
@@ -193,7 +194,9 @@ def independent_condition(segment, scope, actors=()):
                             for match in references))
     markers = list(_CONDITIONAL_BRANCH.finditer(segment))
     end = markers[-1].end() if markers else 0
-    if any(term in re.sub(r"\s+", "", segment[:end]).casefold() for term in target):
+    prefix = re.sub(r"\s+", "", segment[:end]).casefold()
+    if ((literal_object and "".join(literal_object).casefold() in prefix)
+            or (not literal_object and any(term in prefix for term in target))):
         return False
     tail = segment[end:].strip(" ,:：")
     other_actor = set()
@@ -205,6 +208,11 @@ def independent_condition(segment, scope, actors=()):
         return False
     noun = other["object"]
     compact_noun = "".join(noun.split())
+    if literal_object:
+        return bool(not (_UNSPECIFIED_OBJECT.search(noun) or any(compact_noun.endswith(word) for word in _GENERIC_OBJECTS))
+                    and (not literal_object_related(noun, literal_object)
+                         or ACTION_TERMS.get(other["action"], other["action"]) != action
+                         or (actors and other_actor and not set(actors) & other_actor)))
     return bool(not (_UNSPECIFIED_OBJECT.search(noun) or any(compact_noun.endswith(word) for word in _GENERIC_OBJECTS))
                 and (not any(term in compact for term in target)
                      or (actors and other_actor and not set(actors) & other_actor)))
@@ -276,7 +284,7 @@ _COORD_BODY = re.compile(
 _COORD_UNSAFE = re.compile(r'''[“”‘’"'「」『』]|또는|혹은|거나|택일|선택|모두|각각|함께|공통|같은\s*기한''')
 
 
-def coordinated_duties(segment):
+def coordinated_duties(segment, *, allow_single=False):
     """Parse only explicit affirmative object/action clauses; never rewrite source text.
 
     An omitted later subject inherits the last explicit subject, not a recipient.
@@ -288,7 +296,7 @@ def coordinated_duties(segment):
             or _DUTY_DENIAL.search(text) or _CONTEXT_REFERENCE.search(text)):
         return None
     boundaries = list(_COORD_END.finditer(text))
-    if not boundaries:
+    if not boundaries and not allow_single:
         return None
     clauses = []
     start = 0
@@ -315,16 +323,64 @@ def coordinated_duties(segment):
         clauses.append({"text": raw, "actor": actor, "explicit_actor": bool(explicit),
                         "object": noun, "action": ACTION_TERMS.get(found["action"], found["action"]),
                         "deadline": found["before"] or found["after"]})
-    if (clauses[0]["deadline"] and all(not clause["deadline"] and not clause["explicit_actor"]
+    if (len(clauses) > 1 and clauses[0]["deadline"] and all(not clause["deadline"] and not clause["explicit_actor"]
                                       for clause in clauses[1:])):
         return None
     return clauses
 
 
-def _matches_coordinate(clause, scope, actors):
+def literal_question_object(question, actors):
+    """Preserve a complete, simple object phrase before the final requested action.
+
+    This is intentionally limited to unquoted noun phrases of at most four words.
+    An unfamiliar instruction, reference, actor or syntactic marker keeps the old
+    scope instead of guessing where the object's name starts.
+    """
+    if _COORD_UNSAFE.search(question):
+        return None
+    actions = [match for match in re.finditer(r"[A-Za-z0-9가-힣]+", question)
+               if (PARTICLE.sub("", match.group()) in _DUTY_ACTIONS
+                   or _ACTION_FORM.fullmatch(match.group())
+                   or _DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", match.group())))]
+    if not actions:
+        return None
+    prefix = question[:actions[-1].start()].strip()
+    if actor := _QUESTION_ACTOR.match(prefix):
+        prefix = prefix[actor.end():].strip()
+    elif actors:
+        return None
+    if (not re.fullmatch(r"[A-Za-z0-9가-힣]+(?:[ \t]+[A-Za-z0-9가-힣]+){0,3}", prefix)
+            or _UNSPECIFIED_OBJECT.search(prefix) or _CONTEXT_REFERENCE.search(prefix)):
+        return None
+    words = prefix.split()
+    instructions = {"언제", "언제까지", "정확한", "정확히", "구체적인", "알려줘", "알려주세요", "및", "또는", "혹은"}
+    if (any(word in instructions for word in words)
+            or any(re.search(r"[의은는이가을를]$", word) for word in words[:-1])):
+        return None
+    words[-1] = re.sub(r"[을를]$", "", words[-1])
+    return tuple(words) if words[-1] else None
+
+
+def literal_object_matches(noun, literal_object):
+    nouns = noun.casefold().split()
+    target_text = "".join(literal_object).casefold()
+    # A match may start at a source word boundary, never inside 미수령명부.
+    return any("".join(nouns[index:]) == target_text for index in range(len(nouns)))
+
+
+def literal_object_related(noun, literal_object):
+    # A denial/exception about a copy or variant can still affect the requested
+    # document. Negative evidence uses a wider relation than positive quotation.
+    return "".join(literal_object).casefold() in "".join(noun.casefold().split())
+
+
+def _matches_coordinate(clause, scope, actors, literal_object=None):
     _, action, target = scope
-    return bool(action and target and clause["action"] == action
-                and "".join(clause["object"].split()).casefold().endswith("".join(target))
+    if literal_object:
+        object_match = literal_object_matches(clause["object"], literal_object)
+    else:
+        object_match = bool(target and "".join(clause["object"].split()).casefold().endswith("".join(target)))
+    return bool(action and object_match and clause["action"] == action
                 and (not actors or clause["actor"] in actors))
 
 
@@ -348,6 +404,7 @@ def guarded_evidence(question, hits, *, source_blocks=None):
     scope = duty_scope(question, actors) if temporal else None
     if scope and not scope[0]:
         return [], []
+    literal_object = literal_question_object(question, actors) if temporal else None
     offers = []
     links = None
     retrieved_ids = {block["id"] for block in hits}
@@ -359,10 +416,41 @@ def guarded_evidence(question, hits, *, source_blocks=None):
     if temporal:
         def same_duty(segment):
             subjects = explicit_actors(segment)
-            return matches_duty(segment, scope) and not (actors and subjects and not actors & subjects)
+            if actors and subjects and not actors & subjects:
+                return False
+            if literal_object and _DUTY_DENIAL.search(segment):
+                references = list(_DUTY_REFERENCE.finditer(segment))
+                if any(match["action"] is None or ACTION_TERMS.get(match["action"], match["action"]) == scope[1]
+                       for match in references):
+                    return True
+            if literal_object and not _CONTEXT_REFERENCE.search(segment) and not _COORD_UNSAFE.search(segment):
+                tail = segment.strip()
+                if subject := _ACTOR.match(tail):
+                    tail = tail[subject.end():].lstrip()
+                if statement := _SEPARATE_DUTY.fullmatch(tail):
+                    return ((literal_object_related(statement["object"], literal_object)
+                             or _UNSPECIFIED_OBJECT.search(statement["object"])
+                             or statement["object"] in _GENERIC_OBJECTS)
+                            and ACTION_TERMS.get(statement["action"], statement["action"]) == scope[1])
+                if re.fullmatch(r"(?:" + _COORD_ACTIONS + r")" + _ACTION_DECLARATIVE + r"[.。]?", tail):
+                    return scope[1] in content_words(tail)
+                # Keep unfamiliar denials conservative even if token boundaries differ.
+                if ("".join(literal_object).casefold() in "".join(segment.casefold().split())
+                        and scope[1] in content_words(segment)):
+                    return True
+            return matches_duty(segment, scope)
         denials = [block for block in blocks if any(
             _DUTY_DENIAL.search(segment) and not _CONDITIONAL_BRANCH.search(segment) and same_duty(segment)
             for segment in ENDING.split(block["text"]))]
+        if literal_object and source_blocks is not None:
+            # Literal object matching also checks distant conditions when spacing
+            # would keep them out of the lexical condition-link suggestions.
+            denials.extend(block for block in blocks if any(
+                _CONDITIONAL_BRANCH.search(segment)
+                and literal_object_related(segment, literal_object)
+                and not (actors and (subjects := explicit_actors(segment)) and not actors & subjects)
+                and not independent_condition(segment, scope, actors, literal_object)
+                for segment in ENDING.split(block["text"])))
         if denials:
             positive_hits = [block for block in hits if any(same_duty(segment) and not NON_DUTY.search(segment)
                              and not _CONDITIONAL_BRANCH.search(segment) and candidates(question, [{**block, "text": segment}])
@@ -376,19 +464,21 @@ def guarded_evidence(question, hits, *, source_blocks=None):
         # Preserve unknown and related conditions across the full paragraph. Only a complete,
         # explicit other duty can be separated from an unconditional sentence.
         if temporal and any((_CONDITIONAL_BRANCH.search(segment) or _DUTY_DENIAL.search(segment))
-                            and not independent_condition(segment, scope, actors)
+                            and not independent_condition(segment, scope, actors, literal_object)
                             for segment in segments):
             continue
         units = []
         for segment in segments:
-            parsed = coordinated_duties(segment) if temporal else None
+            parsed = coordinated_duties(segment, allow_single=bool(literal_object)) if temporal else None
             # Expand only a question with an explicit actor, object and single action.
             # For unsupported questions the legacy guard remains, with date-ownership
             # filtering below so a later duty cannot lend its deadline to an earlier one.
-            if (parsed and len(actors) == 1 and scope[1] and scope[2]
-                    and len(scope[0] & _DUTY_ACTIONS) == 1 and not _COORD_UNSAFE.search(question)):
+            if (parsed and scope[1] and (scope[2] or literal_object)
+                    and len(actors) == 1
+                    and (literal_object or len(scope[0] & _DUTY_ACTIONS) == 1)
+                    and not _COORD_UNSAFE.search(question)):
                 units.extend((clause["text"], clause, None) for clause in parsed
-                             if _matches_coordinate(clause, scope, actors))
+                             if _matches_coordinate(clause, scope, actors, literal_object))
             else:
                 units.append((segment, None, parsed))
         for segment, coordinate, parsed in units:
@@ -422,7 +512,7 @@ def guarded_evidence(question, hits, *, source_blocks=None):
                                   or matches_duty(links.blocks[item["id"]]["text"], scope)
                                   or (item["kind"] == "adjacent"
                                       and links.positions[item["id"]] > links.positions[block["id"]]
-                                      and not independent_condition(links.blocks[item["id"]]["text"], scope, actors)))]
+                                      and not independent_condition(links.blocks[item["id"]]["text"], scope, actors, literal_object)))]
                 if conditions:
                     return [], [block, *conditions[:3]]
             for offer in quotes:
@@ -436,7 +526,7 @@ def guarded_evidence(question, hits, *, source_blocks=None):
                     continue
                 if temporal:
                     deadline_blocks.setdefault(deadline, block)
-                owned = (not parsed or any(clause["deadline"] == quote and _matches_coordinate(clause, scope, actors)
+                owned = (not parsed or any(clause["deadline"] == quote and _matches_coordinate(clause, scope, actors, literal_object)
                                            for clause in parsed))
                 if owned and block["id"] in retrieved_ids and (not temporal or deadline not in retrieved_deadlines):
                     offers.append(offer)

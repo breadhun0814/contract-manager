@@ -65,11 +65,13 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(refs, blocks)
         self.assertIn(quote, refs[0]["text"])
 
-    def test_truncated_questions_and_action_like_object_names_remain_conservative(self):
+    def test_truncated_questions_remain_conservative(self):
         for source in (self.source.replace("반환한다.", "반환하고"),
                        self.source.replace("반환한다.", "반환한다?")):
             self.assertEqual(self.inspect(source)[0], [])
-        # The existing scope extractor also reads 보관 as an action. This bounded
-        # change does not resolve the noun/verb ambiguity inside an object name.
-        self.assertEqual(self.inspect(self.source.replace("점유 증서", "보관 증서"),
-                                      self.question.replace("점유 증서", "보관 증서"))[0], [])
+
+    def test_literal_action_like_object_names_keep_their_own_duty(self):
+        source = self.source.replace("점유 증서", "보관 증서")
+        question = self.question.replace("점유 증서", "보관 증서")
+        self.assertEqual([offer["quote"] for offer in self.inspect(source, question)[0]], ["2124-04-12까지"])
+        self.assertEqual(self.inspect(source.replace("보관 증서", "수거 증서"), question)[0], [])
