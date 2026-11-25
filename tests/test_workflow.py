@@ -348,6 +348,36 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(original.json()["answer"], "2091-08-07까지")
             self.assertEqual([ref["id"] for ref in original.json()["refs"]], [1])
 
+    def test_mixed_paragraph_conditions_and_explicit_denials_are_scoped_before_model_choice(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        duty = "매수인은 2096-07-14까지 교정 기록표를 제출한다."
+        cases = [
+            (duty + " 다만 정전인 경우 공급자는 예비 부품을 반환한다.", True, [1]),
+            (duty + " 다만 정전인 경우 그 서류를 제출하지 않는다.", False, [1]),
+            (duty + "\n매수인은 교정 기록표 제출 의무를 면제받는다.", False, [1, 2]),
+            (duty + "\n다만 정전인 경우 제출하지 않는다.", False, [1, 2]),
+            ("매수인은 2096-07-14까지 교정 기록표를 제출해서는 안 된다.", False, [1]),
+            (duty + "\n매수인은 교정 기록표 제출 의무가 없다.", False, [1, 2]),
+        ]
+        model = FirstOfferModel()
+        with (patch("ai_routes.provider", return_value=model),
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}),
+              patch("ai_routes.search", side_effect=lambda *args: args[3][:1])):
+            for index, (source, verified, ids) in enumerate(cases):
+                version = self.upload_version(f"mixed-{index}.txt", source.encode())
+                with self.subTest(index=index), patch.object(model, "choose", wraps=model.choose) as choose:
+                    result = self.post(f"/versions/{version}/ask", {"text": "매수인의 교정 기록표 제출 기한은?"})
+                    self.assertEqual(result.status_code, 200, result.text)
+                    self.assertEqual(result.json()["verified_answer"], verified)
+                    self.assertEqual([ref["id"] for ref in result.json()["refs"]], ids)
+                    if verified:
+                        self.assertEqual(result.json()["answer"], "2096-07-14까지")
+                        choose.assert_called_once()
+                    else:
+                        choose.assert_not_called()
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

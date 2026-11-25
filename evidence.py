@@ -46,7 +46,7 @@ _CONDITIONAL_BRANCH = re.compile(
     r"(?<![가-힣])시(?:에만|에는|에|만)?(?![가-힣])|"
     r"(?:하면|되면|한다면|된다면|않으면|없으면|있으면)(?![가-힣])"
 )
-_ACTION_ENDING = re.compile(r"(?:하여야하는|해야하는|하여야|해야|하는지|하는가|하도록|한다|하는|하며|하고|하되|하지|할)$")
+_ACTION_ENDING = re.compile(r"(?:하여야하는|해야하는|하여서는|해서는|해선|하여야|해야|하는지|하는가|하도록|한다|하는|하며|하고|하되|하지|할)$")
 _DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split())
 ACTION_TERMS = {"반납": "반환", "송부": "발송"}
 _DUTY_REFERENCE = re.compile(
@@ -54,13 +54,19 @@ _DUTY_REFERENCE = re.compile(
     + "|".join(sorted(_DUTY_ACTIONS))
     + r")\s*)?(?:의무|기한)(?:은|는|이|가|을|를|에|의)?(?=[\s,.!?;:。]|$)"
 )
+_SEPARATE_DUTY = re.compile(
+    r"(?P<object>[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,3})[을를]\s+(?P<action>"
+    + "|".join(sorted(_DUTY_ACTIONS))
+    + r")(?:한다|하여야\s*한다|해야\s*한다|하지\s*않는다|할\s*필요가\s*없다|할\s*수\s*없다|"
+      r"(?:해서는|하여서는|해선)\s*안\s*된다)[.!?。]?"
+)
+_UNSPECIFIED_OBJECT = re.compile(r"^(?:이것|그것|저것|위|이|그|저|해당|상기|본|동|동일|앞의)(?:\s|$)")
+_GENERIC_OBJECTS = {"서류", "문서", "자료", "물품", "업무", "의무", "기한", "일정"}
+_DUTY_DENIAL = re.compile(
+    r"하지\s*않|할\s*필요가\s*없|할\s*수\s*없|(?:해서는|하여서는|해선)\s*안\s*(?:되|된)|"
+    r"의무(?:는|가)?\s*없|면제|금지"
+)
 _QUESTION_NOISE = (GENERIC - _DUTY_ACTIONS) | set("정확한 정확히 구체적인 알려줘 알려주세요 알려줄 언제까지인지 언제까지인가요".split())
-
-
-def refers_to_duty(text, action):
-    return any(match["action"] is None or action is None
-               or ACTION_TERMS.get(match["action"], match["action"]) == action
-               for match in _DUTY_REFERENCE.finditer(text))
 
 
 def content_words(text):
@@ -96,6 +102,36 @@ def matches_duty(segment, scope):
     if len(terms & _DUTY_ACTIONS) > 1 and re.search(r"(?:하고|하며|하되)\s", segment):
         return False
     return True
+
+
+def independent_condition(segment, scope, actors=()):
+    """Recognize only an explicit, complete other duty; unresolved references stay blocked."""
+    _, action, target = scope
+    compact = re.sub(r"\s+", "", segment).casefold()
+    if not target:
+        return False
+    if references := list(_DUTY_REFERENCE.finditer(segment)):
+        return bool(action and not any(term in compact for term in target)
+                    and all(match["action"] is not None
+                            and ACTION_TERMS.get(match["action"], match["action"]) != action
+                            for match in references))
+    markers = list(_CONDITIONAL_BRANCH.finditer(segment))
+    end = markers[-1].end() if markers else 0
+    if any(term in re.sub(r"\s+", "", segment[:end]).casefold() for term in target):
+        return False
+    tail = segment[end:].strip(" ,:：")
+    other_actor = set()
+    if actor := _ACTOR.match(tail):
+        other_actor = {re.sub(r"\s+", "", actor["actor"])}
+        tail = tail[actor.end():].lstrip()
+    other = _SEPARATE_DUTY.fullmatch(tail)
+    if not other:
+        return False
+    noun = other["object"]
+    compact_noun = "".join(noun.split())
+    return bool(not (_UNSPECIFIED_OBJECT.search(noun) or any(compact_noun.endswith(word) for word in _GENERIC_OBJECTS))
+                and (not any(term in compact for term in target)
+                     or (actors and other_actor and not set(actors) & other_actor)))
 
 
 def explicit_actors(text, *, question=False):
@@ -134,7 +170,7 @@ def guarded_evidence(question, hits, *, source_blocks=None):
              if len(word := PARTICLE.sub("", token)) >= 2 and word not in GENERIC}
     if not words:
         return [], []
-    if temporal and (_EXEMPT_SUBJECT.search(question) or _CONDITIONAL_BRANCH.search(question)):
+    if temporal and (_EXEMPT_SUBJECT.search(question) or _CONDITIONAL_BRANCH.search(question) or _DUTY_DENIAL.search(question)):
         return [], []
     actors = explicit_actors(question, question=True) if temporal else set()
     if len(actors) > 1:
@@ -150,14 +186,32 @@ def guarded_evidence(question, hits, *, source_blocks=None):
         from clause_links import ClauseLinks
         links = ClauseLinks(source_blocks)
         blocks = [*hits, *(block for block in source_blocks if block["id"] not in retrieved_ids)]
+    if temporal:
+        def same_duty(segment):
+            subjects = explicit_actors(segment)
+            return matches_duty(segment, scope) and not (actors and subjects and not actors & subjects)
+        denials = [block for block in blocks if any(
+            _DUTY_DENIAL.search(segment) and not _CONDITIONAL_BRANCH.search(segment) and same_duty(segment)
+            for segment in ENDING.split(block["text"]))]
+        if denials:
+            positive_hits = [block for block in hits if any(same_duty(segment) and not NON_DUTY.search(segment)
+                             and not _CONDITIONAL_BRANCH.search(segment) and candidates(question, [{**block, "text": segment}])
+                             for segment in ENDING.split(block["text"]))]
+            review = {block["id"]: block for block in [*positive_hits, *denials]}
+            return [], list(review.values())[:4]
     deadline_blocks = {}
     retrieved_deadlines = set()
     for block in blocks:
-        # A short date quote cannot establish which conditional branch applies.
-        # Inspect the full paragraph so a later exception is not lost on sentence splitting.
-        if temporal and _CONDITIONAL_BRANCH.search(block["text"]):
+        segments = ENDING.split(block["text"])
+        # Preserve unknown and related conditions across the full paragraph. Only a complete,
+        # explicit other duty can be separated from an unconditional sentence.
+        if temporal and any((_CONDITIONAL_BRANCH.search(segment) or _DUTY_DENIAL.search(segment))
+                            and not independent_condition(segment, scope, actors)
+                            for segment in segments):
             continue
-        for segment in ENDING.split(block["text"]):
+        for segment in segments:
+            if temporal and _CONDITIONAL_BRANCH.search(segment):
+                continue
             subjects = explicit_actors(segment) if temporal else set()
             if ((not temporal and not any(word in segment.casefold() for word in words))
                     or (scope and not matches_duty(segment, scope))
@@ -181,7 +235,7 @@ def guarded_evidence(question, hits, *, source_blocks=None):
                                   or matches_duty(links.blocks[item["id"]]["text"], scope)
                                   or (item["kind"] == "adjacent"
                                       and links.positions[item["id"]] > links.positions[block["id"]]
-                                      and refers_to_duty(links.blocks[item["id"]]["text"], scope[1])))]
+                                      and not independent_condition(links.blocks[item["id"]]["text"], scope, actors)))]
                 if conditions:
                     return [], [block, *conditions[:3]]
             for offer in quotes:
