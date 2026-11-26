@@ -96,6 +96,8 @@ class ClauseLinks:
             if QUALIFIER_MARKER.search(block["text"]):
                 self.by_section[current].append(identifier)
         self.known = {key for key, count in counts.items() if count == 1}
+        self.title_sections = {label: tuple(sections) for label, sections in titles.items()}
+        self.named_mentions = named_mentions
         unique_titles = {label: sections[0] for label, sections in titles.items()
                          if len(sections) == 1 and sections[0] in self.known}
         ambiguous_titles = {label for label, sections in titles.items()

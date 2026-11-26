@@ -596,6 +596,43 @@ class WorkflowTests(unittest.TestCase):
                 original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
             self.assertEqual(original[0]["text"], raw)
 
+    def test_money_reference_conditions_use_latest_ocr_and_do_not_cross_versions(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self,prompt,labels):
+                return "B"
+        price="제3조 (정산) 구매자의 보증금은 18,000원이다. 제8조를 적용한다."
+        condition="제8조 (특칙) 검사에 불합격한 경우 위 금액을 감액한다."
+        version=self.upload_version("financial-reference.txt",(price+"\n"+condition).encode())
+        plain=self.upload_version("financial-plain.txt","구매자의 보증금은 18,000원이다.".encode())
+        with transaction(self.engine) as connection:
+            blocks=connection.execute(select(versions.c.blocks).where(versions.c.id==version)).scalar_one()
+            blocks[1].update(source="ocr",engine="synthetic-money-condition",page=1)
+            connection.execute(versions.update().where(versions.c.id==version).values(blocks=blocks,state="parsed_ocr"))
+        query={"text":"구매자의 보증금은 얼마인가요?"};model=FirstOfferModel()
+        with (patch("ai_routes.provider",return_value=model) as factory,
+              patch("ai_routes.settings",return_value={"provider":"local","ready":True,"external":False}),
+              patch("ai_routes.search",side_effect=lambda *args:args[3][:1])):
+            self.assertEqual(self.post(f"/versions/{version}/ask",query,self.other).status_code,404)
+            factory.assert_not_called()
+            with patch.object(model,"choose",wraps=model.choose) as choose:
+                first=self.post(f"/versions/{version}/ask",query).json()
+                self.assertFalse(first["verified_answer"])
+                self.assertEqual([ref["id"] for ref in first["refs"]],[1,2])
+                choose.assert_not_called()
+            self.assertTrue(self.post(f"/versions/{plain}/ask",query).json()["verified_answer"])
+            path=f"/versions/{version}/ocr/2/corrections"
+            self.post(path,{"text":"제8조 (특칙) 변경할 금액 조건은 없다.","reason":"합성 조건 원문 대조"}).raise_for_status()
+            allowed=self.post(f"/versions/{version}/ask",query).json()
+            self.assertTrue(allowed["verified_answer"])
+            self.assertEqual(allowed["answer"],price.split(" 제8조")[0])
+            self.post(path,{"text":condition,"previous_id":1,"reason":"합성 최신 조정 조건"}).raise_for_status()
+            latest=self.post(f"/versions/{version}/ask",query).json()
+            self.assertFalse(latest["verified_answer"])
+            self.assertEqual(next(ref for ref in latest["refs"] if ref["id"]==2)["correction_id"],2)
+            self.assertTrue(self.post(f"/versions/{plain}/ask",query).json()["verified_answer"])
+            with self.engine.connect() as connection:
+                self.assertEqual(connection.execute(select(versions.c.blocks).where(versions.c.id==version)).scalar_one()[1]["text"],condition)
+
     def test_stated_money_kinds_use_latest_ocr_and_never_compute_missing_results(self):
         class FirstOfferModel(SimulatedModel):
             def choose(self, prompt, labels):

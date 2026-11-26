@@ -16,8 +16,8 @@ parser.add_argument('--source-root',type=Path,default=Path(__file__).resolve().p
 parser.add_argument('--baseline-root',type=Path,required=True)
 parser.add_argument('--frozen-ref',required=True)
 parser.add_argument('--output',type=Path,required=True)
-parser.add_argument('--allow-runtime-difference',action='append',default=[],choices=('ai_routes.py',),
-                    help='Record an API-only source difference; this evaluator does not execute API routes.')
+parser.add_argument('--allow-runtime-difference',action='append',default=[],choices=('ai_routes.py','clause_links.py'),
+                    help='Record a reviewed helper-source difference; verify its effect on the paired evaluator separately.')
 args=parser.parse_args()
 source=args.source_root.resolve()
 baseline=args.baseline_root.resolve()

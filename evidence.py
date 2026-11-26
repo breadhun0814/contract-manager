@@ -316,6 +316,11 @@ _MONEY_REVERSE = re.compile(
 _MONEY_CLAUSE_BREAK = re.compile(r"(?<!\d)[,;](?!\d)|(?:이며|이고|하며|하고)(?=\s)")
 _MONEY_UNCERTAIN = re.compile(r"미정|추후\s*(?:협의|정)|별도(?:로)?\s*(?:협의|정)")
 _MONEY_CONTRAST = re.compile(r"[\"'”’」』]?(?:은|는|이|가|을|를)?\s*(?:말고|아닌|아니라)(?=\s|[,;.!?]|$)")
+_MONEY_ANAPHOR = re.compile(r"(?<![가-힣])(?:위|이|해당|상기)\s*(?:금액|액수|총액|반환액|환급액|납부액|지급액|청구액)" + _MONEY_BOUNDARY)
+_MONEY_RELATIVE_CHANGE = re.compile(r"(?:감액|증액|차감|공제)(?:한다|합니다|하되|하기|하는|함)")
+_MONEY_DESTINATION = re.compile(r"\s*(?:으로|로)(?=\s|[,.;]|$)")
+_MONEY_ARTICLE_REFERENCE = re.compile(r"제\s*(\d{1,4})\s*조(?:\s*의\s*(\d{1,3}))?\s*"
+                                      r"(?:[을를]\s*(?:적용|참조)|에\s*(?:따라|따른|따르|의한|의하))")
 
 
 def money_field_key(text):
@@ -473,6 +478,64 @@ def amount_evidence(quote, entities, owners=frozenset(), *, answer_fields=frozen
     return entities.issubset(assigned) if entities else bool(assigned)
 
 
+def money_reference_reviews(hits, source_blocks, offers, required, owners):
+    if not offers:
+        return []
+    from clause_links import ClauseLinks
+    source = source_blocks if source_blocks is not None else hits
+    originals = {block["id"]: block for block in source}
+    links = ClauseLinks([{**block, "page": block.get("page"), "box": block.get("box")} for block in source])
+    offered_ids = {offer["id"] for offer in offers}
+    review = {}
+
+    def include(*identifiers):
+        for identifier in identifiers:
+            if identifier in originals:
+                review[identifier] = originals[identifier]
+
+    for identifier in offered_ids:
+        for title in links.named_mentions.get(identifier, ()):
+            targets = links.title_sections.get(title, ())
+            if len(targets) != 1 or targets[0] not in links.known:
+                include(identifier, *(key for key in links.order if links.sections[key] in targets))
+        missing = {match.groups() for match in _MONEY_ARTICLE_REFERENCE.finditer(originals[identifier]["text"])} - links.known
+        if missing:
+            include(identifier, *(key for key in links.order if links.sections[key] in missing))
+        references = [item for item in links.candidates([{"id": identifier}], limit=None) if item["kind"] == "reference"]
+        references.sort(key=lambda item: (not (_MONEY_ANAPHOR.search(originals[item["id"]]["text"])
+                                               or any(related_money_field(money_field_key(match.group()), required)
+                                                      for match in _MONEY_REFERENT.finditer(originals[item["id"]]["text"]))),
+                                          links.positions[item["id"]]))
+        for item in references:
+            include(identifier, item["id"])
+    if source_blocks is None:
+        return list(review.values())
+    antecedent = None
+    for identifier in links.order:
+        block = originals[identifier]
+        position, section = links.positions[identifier], links.sections[identifier]
+        for segment in ENDING.split(block["text"]):
+            claims = money_claims(segment)
+            anaphor = _MONEY_ANAPHOR.search(segment)
+            if anaphor and antecedent:
+                previous, origin, old_position, old_section = antecedent
+                follows = section == old_section and position-old_position <= 2
+                matches = origin in offered_ids and (not required or previous.field in required) and (not owners or previous.owners == owners)
+                if follows and matches:
+                    changed = any(claim.value != previous.value for claim in claims
+                                  if money_base_field(claim.field) in {"금액", "액수", "총액", "반환액", "환급액", "납부액", "지급액", "청구액"})
+                    if (changed or _CONDITIONAL_BRANCH.search(segment) or _DUTY_DENIAL.search(segment)
+                            or NON_DUTY.search(segment) or _MONEY_UNCERTAIN.search(segment) or _MONEY_RELATIVE_CHANGE.search(segment)):
+                        include(origin, identifier)
+                    antecedent = previous, origin, position, section
+                    continue
+            if claims:
+                antecedent = claims[-1], identifier, position, section
+            elif _MONEY_REFERENT.search(segment):
+                antecedent = None
+    return list(review.values())
+
+
 def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
     """Keep money quotes bounded and check same-version contradictions before selection."""
     targets = money_question_targets(question)
@@ -524,12 +587,22 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
                     blocking.append(block)
                     unsafe = True
             complete_claims = money_claims(segment)
+            relative_change = False
+            for claim in complete_claims:
+                if (condition_entities and not related_money_field(claim.field, condition_entities)) or (owners and claim.owners != owners):
+                    continue
+                clause_end = next((end for begin, end in zip(begins, ends, strict=True) if begin <= claim.start < end), len(segment))
+                next_claim = min((other.start for other in complete_claims if other.start > claim.start), default=clause_end)
+                tail = segment[claim.end:min(clause_end,next_claim)]
+                if _MONEY_RELATIVE_CHANGE.search(tail) and not _MONEY_DESTINATION.match(tail):
+                    relative_change = True
+                    blocking.append(block)
             ambiguous_scope = any(claim.field not in required and any(
                 target == money_base_field(target) and money_base_field(claim.field) == target
                 for target in required) and (not owners or claim.owners == owners) for claim in complete_claims)
             if ambiguous_scope:
                 blocking.append(block)
-            if unsafe or ambiguous_scope:
+            if unsafe or ambiguous_scope or relative_change:
                 continue
             for claim in complete_claims:
                 if (not required or claim.field in required) and (not owners or claim.owners == owners):
@@ -540,6 +613,7 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
                 quote = segment.strip()[:350]
                 if amount_evidence(quote, entities, owners, answer_fields=answer_fields) and complete_money_quote(quote, segment):
                     offers.append({"id": block["id"], "quote": quote, "context": segment[:380]})
+    blocking.extend(money_reference_reviews(hits, source_blocks, offers, required, owners))
     conflicts = [block for values in facts.values() if len(values) > 1 for block in values.values()]
     if blocking or conflicts:
         included = {offer["id"] for offer in offers}
