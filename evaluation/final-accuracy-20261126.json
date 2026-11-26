@@ -382,6 +382,8 @@
     "fixed60-published-diagnosis.log": "2320fd36eb1446a92e1cfb37bf8261f1327d5b418e441bfa6d92b81477e99005",
     "fixed60-query-shape-diagnosis.json": "9d57c91df71c5e89c140737ec9a373dccefc35c853757db74dece0934c0a7584",
     "fixed60-query-shape-diagnosis.log": "19f09c69d66a0a38dc558701811db61c587ff0d45426017ef2b9403b107c7f18",
+    "fixed60-scope-delta-diagnosis.json": "def399cf11f656b8367f732f3a48aeb187adf509d408b777a01624f43edfeb0b",
+    "fixed60-scope-delta-diagnosis.log": "2fb7ea745e31b2b8687bd4d9f37beb399f32ee46871d39803a66934486ab7eab",
     "fresh-core-ocr.log": "67abd65d891d75befc106cf9c3aa6978a8b632022c4c8537a6ac16d7459e0bda",
     "fresh-demo-driver.log": "4d255f5cecb379c733c1df3d80d4c0bde5b4e9e286eb9cddf02c4eae16bb1198",
     "fresh-demo-server-1.log": "b59a3ce23af561597826cc7df2e3f995236787b1deb1c931cdc79bd3ebf1b011",
@@ -547,5 +549,57 @@
     "contracts_collections_and_temporary_stores_cleaned": true,
     "legacy_scoring_not_replaced": true,
     "individual_rows_printed_or_saved": false
+  },
+  "additional_scope_delta_diagnosis": {
+    "synthetic": true,
+    "source_commit": "a5ab938f0b30d89e00db73a7fe16297949a9692e",
+    "actual_local_qwen_e5": true,
+    "completed": true,
+    "individual_cases_printed_or_saved": false,
+    "product_policy_changed": false,
+    "purpose": "Aggregate direct-function branch diagnosis; no label revision or protected-case tuning",
+    "harness_sha256": "85e542fbe33829292c94fac28055afb46ee3893cd27973dbb9e27a4a5a2b891b",
+    "groups": [
+      {
+        "suite": "guard",
+        "counts": {
+          "n": 20,
+          "positive_n": 10,
+          "retrieved_correct_to_full_hold": 1,
+          "extra_hold_reason_linked_condition_or_exception": 1
+        },
+        "corpus_sha256": "a3e6b9fd4c7c5f0cfe4ad4b76a36762fa696e894ebcf7ea4aa796284fc8d1650"
+      },
+      {
+        "suite": "roles",
+        "counts": {
+          "n": 14,
+          "positive_n": 7
+        },
+        "corpus_sha256": "595120244da8292ab65442693ed5207cc3a8e998b37c8516ec18ac40d9693bc7"
+      },
+      {
+        "suite": "calendar",
+        "counts": {
+          "n": 10,
+          "positive_n": 5
+        },
+        "corpus_sha256": "e2c9eef354a2c5b2795c6c21cb331516cbff056e448c0d7340fd0ba02e323662"
+      },
+      {
+        "suite": "parties",
+        "counts": {
+          "n": 16,
+          "positive_n": 8
+        },
+        "corpus_sha256": "be939900b769999f3a6ef9214a5a3fbd6fb401d77189b017bd0d17e12ee78b62"
+      }
+    ],
+    "totals": {
+      "n": 60,
+      "positive_n": 30,
+      "retrieved_correct_to_full_hold": 1,
+      "extra_hold_reason_linked_condition_or_exception": 1
+    }
   }
 }
