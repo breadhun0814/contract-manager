@@ -58,7 +58,7 @@ _ACTION_ENDING = re.compile(_ACTION_MODIFIERS + "$")
 _DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split())
 ACTION_TERMS = {"반납": "반환", "송부": "발송"}
 _DEADLINE_NOUN = (r"(?P<action>" + "|".join(sorted(_DUTY_ACTIONS))
-                  + r")(?:기한|시한|마감일|마감|일자|날짜|시점|시기|기일|일|(?:하는|할)?날)")
+                  + r")(?:(?:하여야|해야)(?:하는|할)|하는|할)?(?:기한|시한|마감일|마감|일자|날짜|시점|시기|기일|일|날)")
 _DEADLINE_COMPOUND = re.compile(_DEADLINE_NOUN)
 _ATTACHED_DEADLINE_COMPOUND = re.compile(r"(?P<object>[가-힣A-Za-z][가-힣A-Za-z0-9]{0,23}?)" + _DEADLINE_NOUN)
 _COMPOUND_TIME_QUESTION = re.compile(
@@ -75,6 +75,10 @@ _ACTION_QUESTION = r"(?:하나요|합니까|하는지(?:요)?|하는가(?:요)?|
 _ACTION_FORM = re.compile(
     r"(?P<action>" + "|".join(sorted(_DUTY_ACTIONS)) + r")"
     + rf"(?:{_ACTION_DECLARATIVE}|{_ACTION_QUESTION}|{_ACTION_MODIFIERS})"
+)
+_ACTION_QUERY_FORM = re.compile(
+    r"(?P<action>" + "|".join(sorted(_DUTY_ACTIONS)) + r")(?:하나|하니|하냐|할까(?:요)?|"
+    r"해야(?:해(?:요)?|하나(?:요)?|하니|하냐|할까(?:요)?|하죠|되나(?:요)?|됩니까)|하여야(?:하나(?:요)?|하죠))"
 )
 _AFFIRMATIVE_DUTY = re.compile(
     r"(?<![가-힣])(?:" + "|".join(sorted(_DUTY_ACTIONS))
@@ -148,6 +152,7 @@ def content_words(text, *, question=False):
         for index, (token, quoted) in enumerate(tokens):
             stem = PARTICLE.sub("", token)
             if not quoted and (stem in _DUTY_ACTIONS or _ACTION_FORM.fullmatch(token)
+                               or _ACTION_QUERY_FORM.fullmatch(token)
                                or _DEADLINE_COMPOUND.fullmatch(stem) or _ATTACHED_DEADLINE_COMPOUND.fullmatch(stem)):
                 last_action = index
     terms = []
@@ -161,6 +166,8 @@ def content_words(text, *, question=False):
             # Expand only the requested final action/date field. Earlier fields can
             # be object names: 반환일자 명부 제출일 must preserve 반환일자.
             terms.extend((deadline["action"], "기한"))
+        elif question and not quoted and (found := _ACTION_QUERY_FORM.fullmatch(token)):
+            terms.append(found["action"])
         elif found := _ACTION_FORM.fullmatch(token):
             terms.append(token if quoted else found["action"])
         else:
@@ -798,6 +805,7 @@ def literal_question_object(question, actors):
     actions = [match for match in re.finditer(r"[A-Za-z0-9가-힣]+", question)
                if (PARTICLE.sub("", match.group()) in _DUTY_ACTIONS
                    or _ACTION_FORM.fullmatch(match.group())
+                   or _ACTION_QUERY_FORM.fullmatch(match.group())
                    or _DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", match.group()))
                    or _ATTACHED_DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", match.group())))]
     if not actions:
