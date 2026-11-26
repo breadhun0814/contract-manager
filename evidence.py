@@ -387,6 +387,60 @@ def amount_question(question):
                          and not re.search(r"원문|문구|표제|제목", unquoted))))
 
 
+def _money_how_spans(text):
+    return [match for match in _MONEY_HOW_MUCH.finditer(text)
+            if not re.match(r"\s*(?:안|동안|이내|뒤|후|전|기간)", text[match.end():])]
+
+
+def mixed_money_question(question):
+    if not temporal_question(question) or not _MONEY_ANCHOR.search(question):
+        return False
+    unquoted = " ".join(part for part, quoted in _quotation_parts(question) if not quoted)
+    return bool(_money_how_spans(unquoted)
+                or re.search(r"(?:금액|액수|가격|비용|요금)(?:과|와|하고|및)", unquoted)
+                or re.search(r"(?:기한|시한|마감일|납기|날짜|일자|납부일|지급일)(?:과|와|하고|및)\s*"
+                             r"(?:금액|액수|가격|비용|요금)", unquoted))
+
+
+def complete_money_quote(quote, context):
+    complete = money_claims(context)
+    return all(any(whole.field == clipped.field and whole.value == clipped.value and whole.owners == clipped.owners
+                   for whole in complete) for clipped in money_claims(quote))
+
+
+def guarded_mixed_money_evidence(question, hits, words, *, source_blocks=None):
+    monetary, review = guarded_amount_evidence(question, hits, words, source_blocks=source_blocks)
+    if review or not monetary:
+        return [], review or hits[:4]
+    parts = []
+    for part, quoted in _quotation_parts(question):
+        if quoted:
+            parts.append("「" + part + "」")
+            continue
+        for match in reversed(_money_how_spans(part)):
+            part = part[:match.start()] + " " + part[match.end():]
+        parts.append(re.sub(r"(?:금액|액수|가격|비용|요금)(?:과|와|하고|및|은|는|이|가|을|를)?", " ", part))
+    date_query = " ".join(parts)
+    if not temporal_question(date_query) or mixed_money_question(date_query):
+        return [], hits[:4]
+    by_id = {block["id"]: block for block in [*hits, *(source_blocks or [])]}
+    retrieved = {block["id"] for block in hits}
+    # A monetary source recovered from this same version must also pass the
+    # existing date/actor/action/condition checks before it can answer both fields.
+    date_hits = [*hits, *(by_id[offer["id"]] for offer in monetary if offer["id"] not in retrieved)]
+    dates, date_review = guarded_evidence(date_query, date_hits, source_blocks=source_blocks)
+    if date_review:
+        return [], date_review
+    offers = {}
+    for money in monetary:
+        block = by_id[money["id"]]
+        quote = block["text"][:350].strip()
+        if (money["quote"] in quote and complete_money_quote(quote, block["text"])
+                and any(offer["id"] == money["id"] and offer["quote"] in quote for offer in dates)):
+            offers[(block["id"], quote)] = {"id": block["id"], "quote": quote, "context": block["text"][:380]}
+    return list(offers.values())[:10], [] if offers else hits[:4]
+
+
 def amount_assignments(quote):
     return [(claim.field, claim.value) for claim in money_claims(quote)]
 
@@ -441,11 +495,9 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
                 if (not entities or claim.field in entities) and (not owners or claim.owners == owners):
                     facts.setdefault(claim.field, {}).setdefault(claim.value, block)
             if (block["id"] in retrieved or supplement) and any(word in segment.casefold() for word in words):
-                offers.extend(offer for offer in candidates(question, [{**block, "text": segment}])
-                              if amount_evidence(offer["quote"], entities, owners)
-                              and all(any(whole.field == clipped.field and whole.value == clipped.value
-                                          and whole.owners == clipped.owners for whole in complete_claims)
-                                      for clipped in money_claims(offer["quote"])))
+                quote = segment.strip()[:350]
+                if amount_evidence(quote, entities, owners) and complete_money_quote(quote, segment):
+                    offers.append({"id": block["id"], "quote": quote, "context": segment[:380]})
     conflicts = [block for values in facts.values() if len(values) > 1 for block in values.values()]
     if blocking or conflicts:
         included = {offer["id"] for offer in offers}
@@ -614,6 +666,8 @@ def guarded_evidence(question, hits, *, source_blocks=None):
              if len(word := PARTICLE.sub("", token)) >= 2 and word not in GENERIC}
     if not words:
         return [], []
+    if mixed_money_question(question):
+        return guarded_mixed_money_evidence(question, hits, words, source_blocks=source_blocks)
     if amount_question(question):
         return guarded_amount_evidence(question, hits, words, source_blocks=source_blocks)
     if temporal and (_EXEMPT_SUBJECT.search(question) or _CONDITIONAL_BRANCH.search(question) or _DUTY_DENIAL.search(question)):

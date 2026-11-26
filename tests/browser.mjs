@@ -334,6 +334,10 @@ try {
       {name:'400문단 원문 근거 보완',
        source:[...Array.from({length:399},(_,n)=>'구매자의 보증금 금액은 문서 분류 항목이며 번호는 Q'+n+'이다.'),ownedMoney].join('\n'),
        question:'구매자의 보증금 금액은 얼마인가요?',ids:[400],verified:true},
+      {name:'금액과 기한 전체 답변',source:'구매자의 보증금은 84,000원이며 구매자는 2289-04-17까지 보증금을 납부한다.',
+       question:'구매자의 보증금 금액과 납부기한은?',expected:'구매자의 보증금은 84,000원이며 구매자는 2289-04-17까지 보증금을 납부한다.',verified:true},
+      {name:'기한만 있는 복합 질문 보류',source:'구매자는 2289-04-17까지 보증금을 납부한다.',
+       question:'구매자의 보증금 금액과 납부기한은?',joint:true,verified:false,ids:[1]},
     ]) {
       await page.getByRole('button',{name:'← 계약 목록'}).click();
       await page.getByLabel('계약명',{exact:true}).fill('합성 금액 '+scenario.name);
@@ -349,7 +353,8 @@ try {
       assert.equal(response.status(),200,JSON.stringify(body));
       assert.equal(body.verified_answer,scenario.verified,JSON.stringify(body));
       assert.deepEqual(body.refs.map(ref=>ref.id),scenario.ids||(scenario.verified?[1]:[1,2]));
-      if(scenario.verified) assert.equal(body.answer,ownedMoney);
+      if(scenario.verified) assert.equal(body.answer,scenario.expected||ownedMoney);
+      else if(scenario.joint) assert.match(body.answer,/금액·기한·조건·예외/);
       else {
         assert.match(body.answer,/금액·조건·예외/);
         assert.doesNotMatch(body.answer,/기한/);
