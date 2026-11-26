@@ -60,6 +60,7 @@ ACTION_TERMS = {"반납": "반환", "송부": "발송"}
 _DEADLINE_NOUN = (r"(?P<action>" + "|".join(sorted(_DUTY_ACTIONS))
                   + r")(?:기한|시한|마감일|마감|일자|날짜|시점|시기|기일|일|(?:하는|할)?날)")
 _DEADLINE_COMPOUND = re.compile(_DEADLINE_NOUN)
+_ATTACHED_DEADLINE_COMPOUND = re.compile(r"(?P<object>[가-힣A-Za-z][가-힣A-Za-z0-9]{0,23}?)" + _DEADLINE_NOUN)
 _COMPOUND_TIME_QUESTION = re.compile(
     r"(?<![A-Za-z0-9가-힣])" + _DEADLINE_NOUN
     + r"(?:은|는|이|가|을|를|의)?(?![A-Za-z0-9가-힣])"
@@ -147,12 +148,15 @@ def content_words(text, *, question=False):
         for index, (token, quoted) in enumerate(tokens):
             stem = PARTICLE.sub("", token)
             if not quoted and (stem in _DUTY_ACTIONS or _ACTION_FORM.fullmatch(token)
-                               or _DEADLINE_COMPOUND.fullmatch(stem)):
+                               or _DEADLINE_COMPOUND.fullmatch(stem) or _ATTACHED_DEADLINE_COMPOUND.fullmatch(stem)):
                 last_action = index
     terms = []
     for index, (token, quoted) in enumerate(tokens):
         if question and not quoted and _TIME_INTERROGATIVE.fullmatch(token):
             terms.append("언제")
+        elif (question and index == last_action
+              and (attached := _ATTACHED_DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", token)))):
+            terms.extend((attached["object"], attached["action"], "기한"))
         elif question and index == last_action and (deadline := _DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", token))):
             # Expand only the requested final action/date field. Earlier fields can
             # be object names: 반환일자 명부 제출일 must preserve 반환일자.
@@ -263,7 +267,9 @@ def _document_date(match, text):
 
 def temporal_question(question):
     return bool(_TIME_QUESTION.search(question) or _CALENDAR_REQUEST.search(question)
-                or any(not quoted and (_COMPOUND_TIME_QUESTION.search(part) or _NATURAL_DAY_QUESTION.search(part))
+                or any(not quoted and (_COMPOUND_TIME_QUESTION.search(part) or _NATURAL_DAY_QUESTION.search(part)
+                                       or any(_ATTACHED_DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", token))
+                                              for token in re.findall(r"[A-Za-z0-9가-힣]+", part)))
                        for part, quoted in _quotation_parts(question)))
 
 
@@ -792,10 +798,13 @@ def literal_question_object(question, actors):
     actions = [match for match in re.finditer(r"[A-Za-z0-9가-힣]+", question)
                if (PARTICLE.sub("", match.group()) in _DUTY_ACTIONS
                    or _ACTION_FORM.fullmatch(match.group())
-                   or _DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", match.group())))]
+                   or _DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", match.group()))
+                   or _ATTACHED_DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", match.group())))]
     if not actions:
         return None
     prefix = question[:actions[-1].start()].strip()
+    if attached := _ATTACHED_DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", actions[-1].group())):
+        prefix = (prefix + " " + attached["object"]).strip()
     if actor := _QUESTION_ACTOR.match(prefix):
         prefix = prefix[actor.end():].strip()
     elif actors:
