@@ -101,6 +101,11 @@ _SEPARATE_DUTY = re.compile(
     + "|".join(sorted(_DUTY_ACTIONS))
     + r")" + _ACTION_DECLARATIVE + r"[.!?。]?"
 )
+_TIMED_SEPARATE_DUTY = re.compile(
+    r"(?P<object>[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,3})[을를]\s+"
+    r"(?:" + _EXPRESSIONS.pattern + r")\s+(?P<action>" + "|".join(sorted(_DUTY_ACTIONS))
+    + r")" + _ACTION_DECLARATIVE + r"[.!?。]?"
+)
 _UNSPECIFIED_OBJECT = re.compile(r"^(?:이것|그것|저것|위|이|그|저|해당|상기|본|동|동일|앞의)(?:\s|$)")
 _GENERIC_OBJECTS = {"서류", "문서", "자료", "물품", "업무", "의무", "기한", "일정"}
 _CONTEXT_REFERENCE = re.compile(
@@ -118,6 +123,10 @@ _DUTY_DENIAL = re.compile(
 _QUESTION_NOISE = (GENERIC - _DUTY_ACTIONS) | set("정확한 정확히 구체적인 알려줘 알려주세요 알려줄 언제까지인지 언제까지인가요".split())
 _TIME_INTERROGATIVE = re.compile(r"언제(?:까지)?(?:인가요|인가|인지요|인지|입니까|예요|야|죠|일까요|일까|일지|이지|지요|지|니|냐)?")
 _TIME_REQUEST_FRAME = re.compile(r"뭐(?:예요|야|죠|니|냐)?|뭔가(?:요)?|무엇(?:인가요|인가|입니까|인지(?:요)?)?|어떻게(?:되나요|됩니까|돼요|되죠|되는가요|되는가|되는지요)")
+_COURTEOUS_TIME_TAIL = re.compile(
+    r"(?<![A-Za-z0-9가-힣])(?:알려|말해|말씀해|확인해)\s*주"
+    r"(?:시겠어요|실래요|실\s*수\s*있(?:나요|을까요))\s*[?？!！.。]*\s*$"
+)
 
 
 def _quotation_parts(text):
@@ -146,7 +155,11 @@ def _quotation_parts(text):
 def content_words(text, *, question=False):
     # Only whole, known action forms are folded. Action-prefixed nouns such as
     # 등록번호 or 보고서, quoted verb labels, and past records are not action stems.
-    tokens = [(token, quoted) for part, quoted in _quotation_parts(text.casefold())
+    parts = list(_quotation_parts(text.casefold()))
+    if question and temporal_question(text) and parts and not parts[-1][1]:
+        # A request at the end of a time question is grammar, not its document name.
+        parts[-1] = (_COURTEOUS_TIME_TAIL.sub("언제", parts[-1][0]), False)
+    tokens = [(token, quoted) for part, quoted in parts
               for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", part)]
     last_action = -1
     if question:
@@ -226,11 +239,17 @@ def independent_condition(segment, scope, actors=(), literal_object=None):
             or (not literal_object and any(term in prefix for term in target))):
         return False
     tail = segment[end:].strip(" ,:：")
+    def without_deadline_prefix(value):
+        deadline = _EXPRESSIONS.match(value)
+        return (value[deadline.end():].lstrip()
+                if deadline and deadline.end() < len(value) and value[deadline.end()].isspace() else value)
+    tail = without_deadline_prefix(tail)
     other_actor = set()
     if actor := _ACTOR.match(tail):
         other_actor = {re.sub(r"\s+", "", actor["actor"])}
         tail = tail[actor.end():].lstrip()
-    other = _SEPARATE_DUTY.fullmatch(tail)
+    tail = without_deadline_prefix(tail)
+    other = _SEPARATE_DUTY.fullmatch(tail) or _TIMED_SEPARATE_DUTY.fullmatch(tail)
     if not other:
         return False
     noun = other["object"]
