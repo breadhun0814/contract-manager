@@ -117,6 +117,7 @@ _DUTY_DENIAL = re.compile(
 )
 _QUESTION_NOISE = (GENERIC - _DUTY_ACTIONS) | set("정확한 정확히 구체적인 알려줘 알려주세요 알려줄 언제까지인지 언제까지인가요".split())
 _TIME_INTERROGATIVE = re.compile(r"언제(?:까지)?(?:인가요|인가|인지요|인지|입니까|예요|야|죠|일까요|일까|일지|이지|지요|지|니|냐)?")
+_TIME_REQUEST_FRAME = re.compile(r"뭐(?:예요|야|죠|니|냐)?|뭔가(?:요)?|무엇(?:인가요|인가|입니까|인지(?:요)?)?|어떻게(?:되나요|됩니까|돼요|되죠|되는가요|되는가|되는지요)")
 
 
 def _quotation_parts(text):
@@ -157,7 +158,7 @@ def content_words(text, *, question=False):
                 last_action = index
     terms = []
     for index, (token, quoted) in enumerate(tokens):
-        if question and not quoted and _TIME_INTERROGATIVE.fullmatch(token):
+        if question and not quoted and (_TIME_INTERROGATIVE.fullmatch(token) or _TIME_REQUEST_FRAME.fullmatch(token)):
             terms.append("언제")
         elif (question and index == last_action
               and (attached := _ATTACHED_DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", token)))):
