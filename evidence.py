@@ -386,7 +386,21 @@ def money_owners(text, before):
 
 def _money_value_key(text, base=""):
     value = "".join(text.split()).casefold().replace(",", "").replace("−", "-")
-    return "".join(base.split()).casefold(), value.removeprefix("금")
+    value = value.removeprefix("금")
+    unit = money_unit(value)
+    numeric = re.sub(r"^(?:krw|usd|eur|jpy|cny|gbp|[₩￦$€])", "", value)
+    numeric = re.sub(r"(?:krw|usd|eur|jpy|cny|gbp|퍼센트|달러|유로|위안|파운드|원|엔|%)$", "", numeric)
+    if unit and re.fullmatch(r"[+\-]?\d+(?:\.\d+)?", numeric):
+        # String normalization is exact even beyond Decimal's context precision.
+        # Preserve explicit scale words and Korean financial numerals as written.
+        negative = numeric.startswith("-")
+        integer, _, fraction = numeric.lstrip("+-").partition(".")
+        integer, fraction = integer.lstrip("0") or "0", fraction.rstrip("0")
+        number = integer + ("." + fraction if fraction else "")
+        if negative and (integer != "0" or fraction):
+            number = "-" + number
+        value = number + {"dollar": "달러", "ratio": "%"}.get(unit, unit)
+    return "".join(base.split()).casefold(), value
 
 
 def money_unit(text):
@@ -463,7 +477,11 @@ def mixed_money_question(question):
 
 def complete_money_quote(quote, context):
     complete = money_claims(context)
+    offset = context.find(quote)
+    if offset < 0:
+        return False
     return all(any(whole.field == clipped.field and whole.value == clipped.value and whole.owners == clipped.owners
+                   and whole.start == offset + clipped.start and whole.end == offset + clipped.end
                    for whole in complete) for clipped in money_claims(quote))
 
 
