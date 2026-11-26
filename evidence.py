@@ -263,7 +263,10 @@ def temporal_question(question):
 _MONEY_FIELDS = "대금|보증금|계약금|수리비|위약금|임대료|수수료|사용료|연체료|납부액|청구액|지급액"
 _MONEY_QUALIFIERS = "추가|잔여|기존|최종|기본|조정|반환|환급|정산|선납|미납|예상|잠정|확정|초기|현재|전체|일부|해외|국내"
 _MONEY_QUALIFIER_PREFIX = r"(?:(?:" + _MONEY_QUALIFIERS + r")\s*){0,2}"
-_MONEY_TARGET_FIELD = _MONEY_QUALIFIER_PREFIX + r"(?:" + _MONEY_FIELDS + r")"
+_MONEY_FEE_NAME = _MONEY_QUALIFIER_PREFIX + r"(?:" + _MONEY_FIELDS + r")"
+_MONEY_PROPERTY = r"금액|액수|가격|비용|요금"
+_MONEY_TARGET_FIELD = _MONEY_FEE_NAME + r"(?:\s*(?:의\s*)?(?:" + _MONEY_PROPERTY + r"))?"
+_MONEY_PROPERTY_PARTS = re.compile(r"(?P<field>" + _MONEY_FEE_NAME + r")\s*(?:의\s*)?(?:" + _MONEY_PROPERTY + r")")
 _MONEY_KIND_ALIASES = {"반환액":"반환액", "반환금액":"반환액", "환급액":"환급액", "환급금액":"환급액",
                        "잔액":"잔액", "잔여금액":"잔액", "납부액":"납부액", "납부금액":"납부액",
                        "청구액":"청구액", "청구금액":"청구액", "지급액":"지급액", "지급금액":"지급액",
@@ -281,8 +284,11 @@ _MONEY_SUM_REQUEST = re.compile(r"더하면|더한|합산하면|합산한|합한
 _MONEY_DIFFERENCE_REQUEST = re.compile(r"빼면|뺀|차감하면|차감한")
 _MONEY_AMBIGUOUS_EXCLUSION = re.compile(r"제외한|제외하고|제외하면")
 _MONEY_ANCHOR = re.compile(_MONEY_FIELDS + "|" + _MONEY_KIND_RAW + r"|금액|액수|가격|비용|요금|몇\s*(?:원|달러|유로)")
-_MONEY_HOW_MUCH = re.compile(r"얼마(?:인가요|인가|인지|입니까|예요|야|죠|가|를)?(?![가-힣])|몇\s*(?:원|달러|유로)")
+_MONEY_HOW_MUCH = re.compile(r"얼마(?:인가요|인가|인지|입니까|예요|야|죠|가|를)?(?![가-힣])|얼만(?:가요|가|지)(?![가-힣])|몇\s*(?:원|달러|유로)")
 _MONEY_FIELD_QUESTION = re.compile(r"(?:금액|총액|액수|합계|차액)(?:은|는|이|가)(?=\s|[?？]|$)|(?:금액|총액|액수|합계|차액)[을를]\s*(?:알려|말해|확인)")
+_MONEY_VALUE_REQUEST = re.compile(r"(?:" + _MONEY_PROPERTY + r")(?:은|는|이|가|을|를|만)?\s*(?:좀\s*)?(?:정확히\s*)?"
+                                  r"(?:알려|말해|확인|보여|찾아)|(?:" + _MONEY_PROPERTY + r")(?:은|는|이|가)?[?？]?\s*$")
+_MONEY_SOURCE_REQUEST = re.compile(r"(?:원문|문구|표제|제목)(?:[을를은는])?(?:\s*(?:보여\w*|찾아\w*|확인\w*|알려\w*))?[?？]?\s*$")
 _MONEY_NUMBER = r"[+\-−]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _MONEY_DELIMITER = r"[\s.,;:!?。()\"'“”‘’]"
 _MONEY_AFTER = (
@@ -304,7 +310,7 @@ _KOREAN_MONEY_FIELD = re.compile(
 )
 _MONEY_LABEL = re.compile(
     r"(?<![A-Za-z0-9가-힣])(?P<label>" + _MONEY_TARGET_FIELD
-    + "|" + _MONEY_KIND_FIELD + r"|금액|액수)[\"'”’」』]?(?:(?:으로|로|은|는|이|가|을|를|:)\s*|\s+)"
+    + "|" + _MONEY_KIND_FIELD + "|" + _MONEY_PROPERTY + r")[\"'”’」』]?(?:(?:으로|로|은|는|이|가|을|를|:)\s*|\s+)"
 )
 _MONEY_FORMULA_BASE = re.compile(r"[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,2}의\s*")
 _KOREAN_MONEY_VALUE = re.compile(_MONEY_KOREAN + r"\s*원" + _MONEY_AFTER)
@@ -324,6 +330,8 @@ _MONEY_ARTICLE_REFERENCE = re.compile(r"제\s*(\d{1,4})\s*조(?:\s*의\s*(\d{1,3
 
 
 def money_field_key(text):
+    if property := _MONEY_PROPERTY_PARTS.fullmatch(text):
+        text = property["field"]
     if kind := _MONEY_KIND_PARTS.fullmatch(text):
         return "".join(kind["qualifier"].split()) + _MONEY_KIND_ALIASES["".join(kind["kind"].split())]
     return "".join(text.split())
@@ -404,8 +412,9 @@ def amount_question(question):
     unquoted = " ".join(part for part, quoted in _quotation_parts(question) if not quoted)
     return bool(_MONEY_ANCHOR.search(question)
                 and (_MONEY_HOW_MUCH.search(unquoted)
-                     or (_MONEY_FIELD_QUESTION.search(unquoted)
-                         and not re.search(r"원문|문구|표제|제목", unquoted))))
+                     or (not _MONEY_SOURCE_REQUEST.search(unquoted)
+                         and (_MONEY_FIELD_QUESTION.search(unquoted) or _MONEY_VALUE_REQUEST.search(unquoted)
+                              or _MONEY_KIND.search(unquoted)))))
 
 
 def _money_how_spans(text):
@@ -614,6 +623,8 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
                 if amount_evidence(quote, entities, owners, answer_fields=answer_fields) and complete_money_quote(quote, segment):
                     offers.append({"id": block["id"], "quote": quote, "context": segment[:380]})
     blocking.extend(money_reference_reviews(hits, source_blocks, offers, required, owners))
+    if not required and len(facts) > 1:
+        blocking.extend(block for values in facts.values() for block in values.values())
     conflicts = [block for values in facts.values() if len(values) > 1 for block in values.values()]
     if blocking or conflicts:
         included = {offer["id"] for offer in offers}

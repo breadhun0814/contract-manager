@@ -596,6 +596,32 @@ class WorkflowTests(unittest.TestCase):
                 original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
             self.assertEqual(original[0]["text"], raw)
 
+    def test_natural_money_requests_keep_property_bindings_and_latest_ocr(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self,prompt,labels):
+                return "B"
+        raw="구매자의 보증금 금액은 18,000원이다."
+        version=self.upload_version("natural-money-request.txt",raw.encode())
+        missing=self.upload_version("money-date-only.txt","구매자는 2293-04-17까지 보증금을 납부한다.".encode())
+        with transaction(self.engine) as connection:
+            blocks=connection.execute(select(versions.c.blocks).where(versions.c.id==version)).scalar_one()
+            blocks[0].update(source="ocr",engine="synthetic-money-request",page=1)
+            connection.execute(versions.update().where(versions.c.id==version).values(blocks=blocks,state="parsed_ocr"))
+        query={"text":"구매자의 보증금 금액 좀 알려줘"};model=FirstOfferModel()
+        with (patch("ai_routes.provider",return_value=model),
+              patch("ai_routes.settings",return_value={"provider":"local","ready":True,"external":False})):
+            self.assertEqual(self.post(f"/versions/{version}/ask",query).json()["answer"],raw)
+            with patch.object(model,"choose",wraps=model.choose) as choose:
+                self.assertFalse(self.post(f"/versions/{missing}/ask",query).json()["verified_answer"])
+                choose.assert_not_called()
+            path=f"/versions/{version}/ocr/1/corrections"
+            self.post(path,{"text":raw.replace("보증금","수리비"),"reason":"합성 비용 항목 대조"}).raise_for_status()
+            self.assertFalse(self.post(f"/versions/{version}/ask",query).json()["verified_answer"])
+            latest=raw.replace("보증금 금액","보증금액수").replace("18,000","−29,000")
+            self.post(path,{"text":latest,"previous_id":1,"reason":"합성 최신 금액 속성"}).raise_for_status()
+            result=self.post(f"/versions/{version}/ask",query).json()
+            self.assertEqual((result["answer"],result["refs"][0]["correction_id"]),(latest,2))
+
     def test_money_reference_conditions_use_latest_ocr_and_do_not_cross_versions(self):
         class FirstOfferModel(SimulatedModel):
             def choose(self,prompt,labels):
