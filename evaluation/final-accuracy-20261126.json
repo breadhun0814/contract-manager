@@ -356,21 +356,30 @@
   "remaining_limitations": [
     "Original remaining abstentions require further diagnosis; no unsupported party equivalence or condition assumptions.",
     "One negative empty-answer review-ref difference is separate from false citations under the unchanged strict protocol.",
-    "Synthetic checks are not independent enterprise accuracy."
+    "Synthetic checks are not independent enterprise accuracy.",
+    "Full-source evidence simulation still has six positive holds and zero false citations; strict49/60, quote/review-aware54/60. Retrieved-only improvement does not establish fewer holds through full-source mode."
   ],
   "artifacts_sha256": {
     "actor-relations-complete-diagnosis.json": "58d5f8d0faeb69498445591c81b8fbb2ede9b569106281b1f4e61ca54a5ecf3b",
     "actor-relations-diagnosis.json": "827751f01048fb512397d0d7a204d6782090ceacb255e27411da3968fcdbc36e",
     "build.log": "58776cd7beceef68ee697d5b834b55c320a9ab1aa630cd040417cb06c9bec523",
     "confirmation-matrix.json": "d68051cc96857832233862a0c8bf92cce911cce0f51fc5bbd634ebdbb2dec16b",
+    "fixed60-actual-api.json": "ce126f4e1a4a36f3163db81d1c8da09a44ed333f0739f9da20cfe9ae965bd284",
+    "fixed60-actual-api.log": "8d88d6287dd4629d6c1cd74855e0a1ef608dc750ac40e89b664e55206f9f1387",
     "fixed60-diagnosis-retry.log": "e69390957d3524e9cc156fac403871f65c382aa6671cd7de1151ca42c322dfdd",
     "fixed60-diagnosis.json": "9aa16514c81d4c1a09ce0a7b37f53895e118ccb04c1adf446acdf36cc660c3d4",
     "fixed60-diagnosis.log": "ed4691bcc78aa9a58311204d1285689cb3ee48759c1de35dc27ee9f0153a6014",
+    "fixed60-final-diagnosis.json": "fd5dc46d1bffafe57aa1033879c87b25151812d4a599d7060d59d5de50d43fac",
+    "fixed60-final-diagnosis.log": "42f8daa82cd51cfab2f6bee9ee3ca4136e7dd0dcf4f184e800170b803697df5a",
     "fixed60-gate-diagnosis.json": "c5775eff628771893a9a525ca0f4b7eaaeb82235d153a1e036cd7a3deec95053",
     "fixed60-gate-diagnosis.log": "29a2625314b7c93883cb64b9e7b283af57a383e072e1765ca72f7cb581a550bc",
     "fixed60-owner-diagnosis.json": "a9d58d1943df422ce547afc84a6762d058191d7c5620f1b6c06564753a0e003a",
     "fixed60-owner-diagnosis.log": "24c7a1adc30a68080040f956873da3a38b9eef13e8dbe3042ad2846c9026d8af",
     "fixed60-paired-published.json": "16c7c566383cc59b5fc235ec58c7d87bac96699035a3643c01f295f95583c750",
+    "fixed60-published-actual-api.json": "77ac147b54029e7210be6a64111a979d721febc4c1ed55243d83ab0232c1e498",
+    "fixed60-published-actual-api.log": "7457677d9b7d5107d211800fef68d910bb82fa8e85aaaf35c653c83daa866474",
+    "fixed60-published-diagnosis.json": "3dcc25cee2f1f903325badc8cf8fcde7173ac0c463a8472312e574d023f690b0",
+    "fixed60-published-diagnosis.log": "2320fd36eb1446a92e1cfb37bf8261f1327d5b418e441bfa6d92b81477e99005",
     "fixed60-query-shape-diagnosis.json": "9d57c91df71c5e89c140737ec9a373dccefc35c853757db74dece0934c0a7584",
     "fixed60-query-shape-diagnosis.log": "19f09c69d66a0a38dc558701811db61c587ff0d45426017ef2b9403b107c7f18",
     "fresh-core-ocr.log": "67abd65d891d75befc106cf9c3aa6978a8b632022c4c8537a6ac16d7459e0bda",
@@ -446,5 +455,97 @@
     "time_questions/fixed60-paired-published.log": "d3de05666193a9515c804d076423e13a3639047ff3ea10ccb517f0ff1450e004",
     "time_questions/targeted-final.log": "402f30e3622b497b0ed66ddb0d883fe40876fe968f79bb5c072c7d53eb5eeefb",
     "time_questions/targeted-first.log": "e2d0466fbc2b855128fa3ae542268b4862bb6afb4982a913d2e8c6716def9644"
+  },
+  "additional_full_source_simulation": {
+    "actual_http_api_call": false,
+    "same_materialized_corpus_hashes": true,
+    "individual_rows_printed_or_saved": false,
+    "baseline_commit": "ce4b0d822fd4609531cb42ad644b263d7035479c",
+    "candidate_commit": "a5ab938f0b30d89e00db73a7fe16297949a9692e",
+    "before": {
+      "retrieved_only": {
+        "n": 60,
+        "positive_n": 30,
+        "negative_n": 30,
+        "strict_correct": 53,
+        "quote_accuracy_correct": 53,
+        "correct_citations": 24,
+        "unnecessary_abstentions": 6,
+        "false_citations": 1,
+        "empty_answer_with_review_refs": 0
+      },
+      "full_source": {
+        "n": 60,
+        "positive_n": 30,
+        "negative_n": 30,
+        "strict_correct": 49,
+        "quote_accuracy_correct": 53,
+        "correct_citations": 24,
+        "unnecessary_abstentions": 6,
+        "false_citations": 1,
+        "empty_answer_with_review_refs": 5
+      }
+    },
+    "after": {
+      "retrieved_only": {
+        "n": 60,
+        "positive_n": 30,
+        "negative_n": 30,
+        "strict_correct": 54,
+        "quote_accuracy_correct": 55,
+        "correct_citations": 25,
+        "unnecessary_abstentions": 5,
+        "false_citations": 0,
+        "empty_answer_with_review_refs": 1
+      },
+      "full_source": {
+        "n": 60,
+        "positive_n": 30,
+        "negative_n": 30,
+        "strict_correct": 49,
+        "quote_accuracy_correct": 54,
+        "correct_citations": 24,
+        "unnecessary_abstentions": 6,
+        "false_citations": 0,
+        "empty_answer_with_review_refs": 7
+      }
+    },
+    "scope_note": "Direct evidence-function simulation with all source blocks; not the historical retrieved-only protocol and not a full HTTP fixed60 run. Remaining six positive holds must not be reported as five for this mode."
+  },
+  "actual_fixed60_api": {
+    "transport": "FastAPI TestClient, real Qwen/E5; not network/browser",
+    "baseline_commit": "ce4b0d822fd4609531cb42ad644b263d7035479c",
+    "candidate_commit": "a5ab938f0b30d89e00db73a7fe16297949a9692e",
+    "before": {
+      "n": 60,
+      "positive_n": 30,
+      "negative_n": 30,
+      "correct": 53,
+      "correct_citations": 24,
+      "unnecessary_abstentions": 6,
+      "wrong_positive_citations": 0,
+      "false_citations": 1,
+      "invalid_source_quotes": 0,
+      "unverified_with_refs": 35,
+      "parsed_text_and_ids_preserved": 60
+    },
+    "after": {
+      "n": 60,
+      "positive_n": 30,
+      "negative_n": 30,
+      "correct": 54,
+      "correct_citations": 24,
+      "unnecessary_abstentions": 6,
+      "wrong_positive_citations": 0,
+      "false_citations": 0,
+      "invalid_source_quotes": 0,
+      "unverified_with_refs": 36,
+      "parsed_text_and_ids_preserved": 60
+    },
+    "same_materialized_corpus_hashes": true,
+    "all_parsed_text_and_ids_preserved": true,
+    "contracts_collections_and_temporary_stores_cleaned": true,
+    "legacy_scoring_not_replaced": true,
+    "individual_rows_printed_or_saved": false
   }
 }
