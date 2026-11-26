@@ -368,6 +368,10 @@ try {
        question:'구매자의 보증금을 제외한 총액은 얼마인가요?',verified:false,ids:[1],missing:true},
       {name:'계산 결과를 명시된 계약금액으로 대체하지 않음',source:'구매자의 보증금은 84,000원이며 구매자의 수리비는 92,000원이며 구매자의 계약금액은 840,000원이다.',
        question:'구매자의 보증금과 수리비를 더한 계약금액은 얼마인가요?',verified:false,ids:[1],missing:true},
+      {name:'자연스러운 언제인가요 질문',source:'구매자는 2297-03-17까지 보고서를 제출한다.',question:'구매자의 보고서는 언제인가요?',expected:'2297-03-17까지',verified:true},
+      {name:'붙임 대상과 기한 질문',source:'구매자는 2297-03-17까지 보고서를 제출한다.',question:'구매자의 보고서제출기한은?',expected:'2297-03-17까지',verified:true},
+      {name:'날 질문의 다른 당사자 인용 보류',source:'공급자는 2297-03-17까지 보고서를 제출한다.',question:'구매자의 보고서를 제출하는 날은?',verified:false,ids:[1],missing:true},
+      {name:'날 질문의 조건 원문 검토',source:'구매자는 검사가 완료된 경우 2297-03-17까지 보고서를 제출한다.',question:'구매자의 보고서를 제출하는 날은?',verified:false,ids:[1],date:true},
     ]) {
       await page.getByRole('button',{name:'← 계약 목록'}).click();
       await page.getByLabel('계약명',{exact:true}).fill('합성 금액 '+scenario.name);
@@ -386,12 +390,13 @@ try {
       if(scenario.verified) assert.equal(body.answer,scenario.expected||ownedMoney);
       else if(scenario.joint) assert.match(body.answer,/금액·기한·조건·예외/);
       else if(scenario.missing) assert.match(body.answer,/원문.*검토/);
+      else if(scenario.date) assert.match(body.answer,/기한·조건·예외|원문.*검토/);
       else {
         assert.match(body.answer,/금액·조건·예외/);
         assert.doesNotMatch(body.answer,/기한/);
       }
       await page.getByText(body.answer,{exact:true}).first().waitFor();
-      console.log('PASS: money evidence '+scenario.name+' and displayed source/answer.');
+      console.log('PASS: source evidence '+scenario.name+' and displayed source/answer.');
     }
   }
   await page.getByRole('button',{name:'검토 대기',exact:true}).click();

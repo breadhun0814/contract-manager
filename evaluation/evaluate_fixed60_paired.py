@@ -55,6 +55,7 @@ transitions=Counter()
 before_totals=Counter()
 after_totals=Counter()
 groups=[]
+answer_scope_groups=[]
 started=perf_counter()
 for suite in ('guard','roles','calendar','parties'):
     fixtures=importlib.import_module('rag_'+suite+'_holdout')
@@ -94,6 +95,9 @@ for suite in ('guard','roles','calendar','parties'):
              'corpus_sha256':corpus_sha,'corpus_matches_previous_run':True,
              'official_evaluator_aggregate':result}
     groups.append(metrics)
+    answer_scope_groups.append({'suite':suite,'n':len(rows),
+        'correct_including_review_refs':sum(row['correct'] if row['expected_ids'] else row['valid'] and not row['quote'] for row in rows),
+        'negative_review_ref_difference':sum(row['valid'] and not row['quote'] and bool(row['found']) for row in negatives)})
     print(json.dumps(metrics),flush=True)
 totals={key:sum(group[key] for group in groups) for key in
         ('n','correct','positive_n','correct_quotes','abstained_positives','negative_n','correct_abstentions','false_quotes')}
@@ -110,6 +114,9 @@ report={'synthetic':True,'evaluation_only_after_code_freeze':True,'tuned_on_thes
         'paired_transitions':dict(transitions),'paired_before':dict(before_totals),'paired_after':dict(after_totals),
         'paired_same_retrieved_contexts':True,'individual_cases_not_printed_or_saved':True,
         'other_runtime_differences':other_runtime_differences,
+        'answer_scope_groups':answer_scope_groups,
+        'answer_scope_totals':{key:sum(group[key] for group in answer_scope_groups) for key in ('n','correct_including_review_refs','negative_review_ref_difference')},
+        'answer_scope_note':'Historical strict score remains unchanged. This additional metric distinguishes an empty verified answer with review refs from a false citation.',
         'elapsed_seconds':round(perf_counter()-started,3),'completed':True}
 output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 print(json.dumps({'completed':True,'totals':totals,'paired_transitions':dict(transitions)}),flush=True)
