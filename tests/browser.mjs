@@ -327,6 +327,33 @@ try {
     assert.equal(prohibitionBody.refs[0].text,prohibition);
     await page.getByText(prohibitionBody.answer,{exact:true}).waitFor();
     console.log('PASS: withheld a date quote from a formal prohibition and preserved the original wording.');
+    const ownedMoney='구매자의 보증금은 84,000원이다.';
+    for(const scenario of [
+      {name:'다른 주체 금액 분리',source:ownedMoney+'\n공급자의 보증금은 92,000원이다.\n다만 폐업한 경우 공급자의 보증금은 면제된다.',verified:true},
+      {name:'같은 주체 상충 금액',source:ownedMoney+'\n구매자의 보증금은 92,000원이다.',verified:false},
+    ]) {
+      await page.getByRole('button',{name:'← 계약 목록'}).click();
+      await page.getByLabel('계약명',{exact:true}).fill('합성 금액 '+scenario.name);
+      await page.getByLabel('원문 파일').setInputFiles({name:'money-claims.txt',mimeType:'text/plain',buffer:Buffer.from(scenario.source)});
+      await page.getByRole('button',{name:'계약 등록',exact:true}).click();
+      await page.getByRole('heading',{name:'계약 원문'}).waitFor();
+      await page.getByLabel('질문',{exact:true}).fill('구매자의 보증금은 얼마인가요?');
+      const responsePromise=page.waitForResponse(response=>response.url().endsWith('/ask')&&response.request().method()==='POST',
+        {timeout:90000});
+      await page.getByRole('button',{name:'근거 조회',exact:true}).click();
+      const response=await responsePromise;
+      const body=await response.json();
+      assert.equal(response.status(),200,JSON.stringify(body));
+      assert.equal(body.verified_answer,scenario.verified,JSON.stringify(body));
+      assert.deepEqual(body.refs.map(ref=>ref.id),scenario.verified?[1]:[1,2]);
+      if(scenario.verified) assert.equal(body.answer,ownedMoney);
+      else {
+        assert.match(body.answer,/금액·조건·예외/);
+        assert.doesNotMatch(body.answer,/기한/);
+      }
+      await page.getByText(body.answer,{exact:true}).first().waitFor();
+      console.log('PASS: money evidence '+scenario.name+' and displayed source/answer.');
+    }
   }
   await page.getByRole('button',{name:'검토 대기',exact:true}).click();
   await page.getByLabel('검토 유형').selectOption('deadline');
