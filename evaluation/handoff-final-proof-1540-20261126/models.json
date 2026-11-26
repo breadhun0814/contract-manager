@@ -1,0 +1,9 @@
+{
+  "schema": "contract-manager-handoff-v1",
+  "app_commit": "0eb190b1077dcae0b8e3efa8f83a2c4fad48574c",
+  "checked_files": 920,
+  "models_checked": true,
+  "passed": true,
+  "failures": [],
+  "meaning": "File consistency only; does not run installation, models, OCR or accuracy evaluation"
+}
