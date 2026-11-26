@@ -596,6 +596,62 @@ class WorkflowTests(unittest.TestCase):
                 original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
             self.assertEqual(original[0]["text"], raw)
 
+    def test_amount_questions_require_values_and_remain_version_and_access_scoped(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = "구매자의 보증금은 350,000원이다."
+        original = self.upload_version("synthetic-deposit.txt", raw.encode())
+        date_only = self.upload_version("synthetic-deposit-date.txt", "구매자는 2262-04-18까지 보증금을 납부한다.".encode())
+        other = self.upload_version("synthetic-other-fee.txt", raw.replace("보증금", "수리비").encode())
+        model = FirstOfferModel()
+        question = {"text": "구매자의 보증금은 얼마인가요?"}
+        with (patch("ai_routes.provider", return_value=model) as factory,
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False})):
+            self.assertEqual(self.post(f"/versions/{original}/ask", question, self.other).status_code, 404)
+            factory.assert_not_called()
+            result = self.post(f"/versions/{original}/ask", question).json()
+            self.assertTrue(result["verified_answer"])
+            self.assertEqual(result["answer"], raw)
+            for version in (date_only, other):
+                with patch.object(model, "choose", wraps=model.choose) as choose:
+                    result = self.post(f"/versions/{version}/ask", question).json()
+                    self.assertFalse(result["verified_answer"])
+                    choose.assert_not_called()
+            self.assertTrue(self.post(f"/versions/{original}/ask", question).json()["verified_answer"])
+
+    def test_amount_question_uses_latest_ocr_value_without_changing_the_original(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = "구매자는 2262-04-18까지 보증금을 납부한다."
+        version = self.upload_version("synthetic-amount-ocr.txt", raw.encode())
+        with transaction(self.engine) as connection:
+            connection.execute(versions.update().where(versions.c.id == version).values(
+                state="parsed_ocr", blocks=[{"id": 1, "text": raw, "page": 1, "box": [0, 0, 100, 20],
+                                             "source": "ocr", "engine": "synthetic-amount-evidence", "language": "kor"}]))
+        model = FirstOfferModel()
+        question = {"text": "구매자의 보증금은 얼마인가요?"}
+        with (patch("ai_routes.provider", return_value=model),
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False})):
+            self.assertFalse(self.post(f"/versions/{version}/ask", question).json()["verified_answer"])
+            amended = "구매자의 보증금은 −350,000원이다."
+            path = f"/versions/{version}/ocr/1/corrections"
+            self.post(path, {"text": amended, "reason": "합성 금액 원문 대조"}).raise_for_status()
+            result = self.post(f"/versions/{version}/ask", question).json()
+            self.assertTrue(result["verified_answer"])
+            self.assertEqual((result["answer"], result["refs"][0]["correction_id"]), (amended, 1))
+            self.post(path, {"text": amended.replace("보증금", "수리비"), "previous_id": 1,
+                             "reason": "합성 비용 항목 대조"}).raise_for_status()
+            with patch.object(model, "choose", wraps=model.choose) as choose:
+                result = self.post(f"/versions/{version}/ask", question).json()
+                self.assertFalse(result["verified_answer"])
+                self.assertEqual(result["refs"][0]["correction_id"], 2)
+                choose.assert_not_called()
+            with self.engine.connect() as connection:
+                original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
+            self.assertEqual(original[0]["text"], raw)
+
     def test_invalid_span_batch_retries_each_paragraph(self):
         class SingleParagraphModel(SimulatedModel):
             def generate(self, prompt):

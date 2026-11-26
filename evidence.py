@@ -259,6 +259,121 @@ def temporal_question(question):
                        for part, quoted in _quotation_parts(question)))
 
 
+_MONEY_FIELDS = "대금|보증금|계약금|수리비|위약금|임대료|수수료|사용료|연체료|납부액|청구액|지급액"
+_MONEY_ENTITY = re.compile(
+    r"(?<![A-Za-z0-9가-힣])(?:" + _MONEY_FIELDS + r")"
+    r"(?=$|[\s,.!?;:()\"'“”‘’]|(?:으로|은|는|이|가|을|를|의|에|와|과)(?![가-힣]))"
+)
+_MONEY_ANCHOR = re.compile(_MONEY_FIELDS + r"|금액|총액|액수|가격|비용|요금|몇\s*(?:원|달러|유로)")
+_MONEY_HOW_MUCH = re.compile(r"얼마(?:인가요|인가|인지|입니까|예요|야|죠|가|를)?(?![가-힣])|몇\s*(?:원|달러|유로)")
+_MONEY_FIELD_QUESTION = re.compile(r"(?:금액|총액|액수)(?:은|는|이|가)(?=\s|[?？]|$)|(?:금액|총액|액수)[을를]\s*(?:알려|말해|확인)")
+_MONEY_NUMBER = r"[+\-−]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+_MONEY_AFTER = r"(?=$|[\s.,;:!?。%()\"'“”‘’]|이다|입니다|이며|이고|으로|로|부터|까지|을|은|이|의|에|씩|정)"
+_MONEY_KOREAN = r"[영공일이삼사오육칠팔구십백천만억조]+"
+_MONEY_VALUE = re.compile(
+    r"(?<![\d,.A-Za-z])(?:[₩￦$€]\s*" + _MONEY_NUMBER
+    + r"|(?:KRW|USD|EUR|JPY|CNY|GBP)\s+" + _MONEY_NUMBER
+    + r"|" + _MONEY_NUMBER + r"\s*(?:[천만억조]\s*)*(?:원|달러|유로|엔|위안|파운드|KRW|USD|EUR|JPY|CNY|GBP|%|퍼센트)"
+    + _MONEY_AFTER + r"|금\s*" + _MONEY_KOREAN + r"\s*원" + _MONEY_AFTER + r")", re.I
+)
+_KOREAN_MONEY_FIELD = re.compile(
+    r"(?:" + _MONEY_FIELDS + r"|금액|총액|액수)[은는이가:]\s*"
+    + _MONEY_KOREAN + r"\s*원" + _MONEY_AFTER
+)
+_MONEY_LABEL = re.compile(
+    r"(?<![A-Za-z0-9가-힣])(?P<label>" + _MONEY_FIELDS
+    + r"|금액|총액|액수)(?:(?:은|는|이|가|을|를|:)\s*|\s+)"
+)
+_MONEY_FORMULA_BASE = re.compile(r"[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,2}의\s*")
+_KOREAN_MONEY_VALUE = re.compile(_MONEY_KOREAN + r"\s*원" + _MONEY_AFTER)
+
+
+def amount_question(question):
+    """Identify explicit money questions, preserving time and source-inspection queries."""
+    if temporal_question(question):
+        return False
+    unquoted = " ".join(part for part, quoted in _quotation_parts(question) if not quoted)
+    return bool(_MONEY_ANCHOR.search(question)
+                and (_MONEY_HOW_MUCH.search(unquoted)
+                     or (_MONEY_FIELD_QUESTION.search(unquoted)
+                         and not re.search(r"원문|문구|표제|제목", unquoted))))
+
+
+def amount_assignments(quote):
+    assignments = []
+    for label in _MONEY_LABEL.finditer(quote):
+        tail = quote[label.end():]
+        base_text = ""
+        if base := _MONEY_FORMULA_BASE.match(tail):
+            base_text = "".join(base.group().split()).casefold()
+            tail = tail[base.end():]
+        value = _MONEY_VALUE.match(tail) or _KOREAN_MONEY_VALUE.match(tail)
+        if value:
+            text = "".join(value.group().split()).casefold().replace(",", "").replace("−", "-")
+            # Textual formatting only: no currency conversion or Korean-unit arithmetic.
+            assignments.append((label["label"], (base_text, text.removeprefix("금"))))
+    return assignments
+
+
+def amount_evidence(quote, entities):
+    """Require a value in the actual offered quote; do not compute or rewrite it."""
+    values = list(_MONEY_VALUE.finditer(quote))
+    korean_field = _KOREAN_MONEY_FIELD.search(quote)
+    if not (values or korean_field):
+        return False
+    source_entities = {match.group() for match in _MONEY_ENTITY.finditer(quote)}
+    if entities and not entities.issubset(source_entities):
+        return False
+    assigned = {label for label, _ in amount_assignments(quote)}
+    specific = assigned - {"금액", "총액", "액수"}
+    if entities and specific and entities.isdisjoint(specific):
+        return False
+    if len(entities) > 1 and not entities.issubset(specific):
+        return False
+    # A progress percentage does not establish a monetary value. Retain a rate
+    # only when the text explicitly defines it as the requested amount/formula.
+    has_currency = korean_field or any(not re.search(r"%|퍼센트", match.group()) for match in values)
+    return bool(has_currency or (assigned and (not entities or entities & assigned
+                                              or (not source_entities and not specific))))
+
+
+def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
+    """Keep money quotes bounded and check same-version contradictions before selection."""
+    entities = {match.group() for match in _MONEY_ENTITY.finditer(question)}
+    retrieved = {block["id"] for block in hits}
+    blocks = [*hits, *(block for block in (source_blocks or []) if block["id"] not in retrieved)]
+    facts, offers, blocking = {}, [], []
+    for block in blocks:
+        for segment in ENDING.split(block["text"]):
+            named = {match.group() for match in _MONEY_ENTITY.finditer(segment)}
+            related = bool(entities & named) if entities else bool(_MONEY_ANCHOR.search(segment))
+            if related and (_CONDITIONAL_BRANCH.search(segment) or _DUTY_DENIAL.search(segment)
+                            or NON_DUTY.search(segment)):
+                blocking.append(block)
+                continue
+            if not amount_evidence(segment, entities):
+                continue
+            assignments = [(field, value) for field, value in amount_assignments(segment)
+                           if not entities or field in entities]
+            if not assignments:
+                # An unfamiliar expression cannot be equated to another price by
+                # matching a partial numeral from inside a compound Korean amount.
+                assignments = [(field, ("unresolved", " ".join(segment.split())))
+                               for field in (entities or named or {"금액"})]
+            for field, value in assignments:
+                facts.setdefault(field, {}).setdefault(value, block)
+            if block["id"] in retrieved and any(word in segment.casefold() for word in words):
+                offers.extend(offer for offer in candidates(question, [{**block, "text": segment}])
+                              if amount_evidence(offer["quote"], entities))
+    conflicts = [block for values in facts.values() if len(values) > 1 for block in values.values()]
+    if blocking or conflicts:
+        included = {offer["id"] for offer in offers}
+        review = {block["id"]: block for block in [*(block for block in hits if block["id"] in included),
+                                                   *blocking, *conflicts]}
+        return [], list(review.values())[:4]
+    return offers[:10], []
+
+
 def candidates(question, hits):
     temporal = temporal_question(question)
     choices = []
@@ -418,6 +533,8 @@ def guarded_evidence(question, hits, *, source_blocks=None):
              if len(word := PARTICLE.sub("", token)) >= 2 and word not in GENERIC}
     if not words:
         return [], []
+    if amount_question(question):
+        return guarded_amount_evidence(question, hits, words, source_blocks=source_blocks)
     if temporal and (_EXEMPT_SUBJECT.search(question) or _CONDITIONAL_BRANCH.search(question) or _DUTY_DENIAL.search(question)):
         return [], []
     actors = explicit_actors(question, question=True) if temporal else set()
