@@ -262,14 +262,27 @@ def temporal_question(question):
 
 _MONEY_FIELDS = "대금|보증금|계약금|수리비|위약금|임대료|수수료|사용료|연체료|납부액|청구액|지급액"
 _MONEY_QUALIFIERS = "추가|잔여|기존|최종|기본|조정|반환|환급|정산|선납|미납|예상|잠정|확정|초기|현재|전체|일부|해외|국내"
-_MONEY_TARGET_FIELD = r"(?:(?:" + _MONEY_QUALIFIERS + r")\s*){0,2}(?:" + _MONEY_FIELDS + r")"
+_MONEY_QUALIFIER_PREFIX = r"(?:(?:" + _MONEY_QUALIFIERS + r")\s*){0,2}"
+_MONEY_TARGET_FIELD = _MONEY_QUALIFIER_PREFIX + r"(?:" + _MONEY_FIELDS + r")"
+_MONEY_KIND_ALIASES = {"반환액":"반환액", "반환금액":"반환액", "환급액":"환급액", "환급금액":"환급액",
+                       "잔액":"잔액", "잔여금액":"잔액", "납부액":"납부액", "납부금액":"납부액",
+                       "청구액":"청구액", "청구금액":"청구액", "지급액":"지급액", "지급금액":"지급액",
+                       "총액":"총액", "합계":"합계", "차액":"차액"}
+_MONEY_KIND_RAW = r"(?:반환|환급|납부|청구|지급)\s*(?:액|금액)|잔여\s*금액|잔액|총액|합계|차액"
+_MONEY_KIND_FIELD = _MONEY_QUALIFIER_PREFIX + r"(?:" + _MONEY_KIND_RAW + r")"
+_MONEY_BOUNDARY = r"(?=$|[\s,.!?;:()\"'“”‘’「」『』]|(?:으로|에서|보다|로|은|는|이|가|을|를|의|에|와|과)(?![가-힣]))"
 _MONEY_ENTITY = re.compile(
-    r"(?<![A-Za-z0-9가-힣])" + _MONEY_TARGET_FIELD
-    + r"(?=$|[\s,.!?;:()\"'“”‘’「」『』]|(?:으로|로|은|는|이|가|을|를|의|에|와|과)(?![가-힣]))"
+    r"(?<![A-Za-z0-9가-힣])" + _MONEY_TARGET_FIELD + _MONEY_BOUNDARY
 )
-_MONEY_ANCHOR = re.compile(_MONEY_FIELDS + r"|금액|총액|액수|가격|비용|요금|몇\s*(?:원|달러|유로)")
+_MONEY_KIND = re.compile(r"(?<![A-Za-z0-9가-힣])" + _MONEY_KIND_FIELD + _MONEY_BOUNDARY)
+_MONEY_KIND_PARTS = re.compile(r"(?P<qualifier>" + _MONEY_QUALIFIER_PREFIX + r")(?P<kind>" + _MONEY_KIND_RAW + r")")
+_MONEY_REFERENT = re.compile(r"(?<![A-Za-z0-9가-힣])(?:" + _MONEY_TARGET_FIELD + "|" + _MONEY_KIND_FIELD + r")" + _MONEY_BOUNDARY)
+_MONEY_SUM_REQUEST = re.compile(r"더하면|더한|합산하면|합산한|합한")
+_MONEY_DIFFERENCE_REQUEST = re.compile(r"빼면|뺀|차감하면|차감한")
+_MONEY_AMBIGUOUS_EXCLUSION = re.compile(r"제외한|제외하고|제외하면")
+_MONEY_ANCHOR = re.compile(_MONEY_FIELDS + "|" + _MONEY_KIND_RAW + r"|금액|액수|가격|비용|요금|몇\s*(?:원|달러|유로)")
 _MONEY_HOW_MUCH = re.compile(r"얼마(?:인가요|인가|인지|입니까|예요|야|죠|가|를)?(?![가-힣])|몇\s*(?:원|달러|유로)")
-_MONEY_FIELD_QUESTION = re.compile(r"(?:금액|총액|액수)(?:은|는|이|가)(?=\s|[?？]|$)|(?:금액|총액|액수)[을를]\s*(?:알려|말해|확인)")
+_MONEY_FIELD_QUESTION = re.compile(r"(?:금액|총액|액수|합계|차액)(?:은|는|이|가)(?=\s|[?？]|$)|(?:금액|총액|액수|합계|차액)[을를]\s*(?:알려|말해|확인)")
 _MONEY_NUMBER = r"[+\-−]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _MONEY_DELIMITER = r"[\s.,;:!?。()\"'“”‘’]"
 _MONEY_AFTER = (
@@ -291,7 +304,7 @@ _KOREAN_MONEY_FIELD = re.compile(
 )
 _MONEY_LABEL = re.compile(
     r"(?<![A-Za-z0-9가-힣])(?P<label>" + _MONEY_TARGET_FIELD
-    + r"|금액|총액|액수)[\"'”’」』]?(?:(?:으로|로|은|는|이|가|을|를|:)\s*|\s+)"
+    + "|" + _MONEY_KIND_FIELD + r"|금액|액수)[\"'”’」』]?(?:(?:으로|로|은|는|이|가|을|를|:)\s*|\s+)"
 )
 _MONEY_FORMULA_BASE = re.compile(r"[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,2}의\s*")
 _KOREAN_MONEY_VALUE = re.compile(_MONEY_KOREAN + r"\s*원" + _MONEY_AFTER)
@@ -306,11 +319,14 @@ _MONEY_CONTRAST = re.compile(r"[\"'”’」』]?(?:은|는|이|가|을|를)?\s*
 
 
 def money_field_key(text):
+    if kind := _MONEY_KIND_PARTS.fullmatch(text):
+        return "".join(kind["qualifier"].split()) + _MONEY_KIND_ALIASES["".join(kind["kind"].split())]
     return "".join(text.split())
 
 
 def money_base_field(field):
-    return next((base for base in _MONEY_FIELDS.split("|") if field.endswith(base)), field)
+    return next((base for base in [*_MONEY_FIELDS.split("|"), *set(_MONEY_KIND_ALIASES.values())]
+                 if field.endswith(base)), field)
 
 
 def money_question_targets(question):
@@ -398,8 +414,9 @@ def mixed_money_question(question):
     unquoted = " ".join(part for part, quoted in _quotation_parts(question) if not quoted)
     return bool(_money_how_spans(unquoted)
                 or re.search(r"(?:금액|액수|가격|비용|요금)(?:과|와|하고|및)", unquoted)
+                or re.search(_MONEY_KIND_FIELD + r"(?:과|와|하고|및)", unquoted)
                 or re.search(r"(?:기한|시한|마감일|납기|날짜|일자|납부일|지급일)(?:과|와|하고|및)\s*"
-                             r"(?:금액|액수|가격|비용|요금)", unquoted))
+                             r"(?:금액|액수|가격|비용|요금|" + _MONEY_KIND_FIELD + r")", unquoted))
 
 
 def complete_money_quote(quote, context):
@@ -419,6 +436,7 @@ def guarded_mixed_money_evidence(question, hits, words, *, source_blocks=None):
             continue
         for match in reversed(_money_how_spans(part)):
             part = part[:match.start()] + " " + part[match.end():]
+        part = _MONEY_KIND.sub(" ", part)
         parts.append(re.sub(r"(?:금액|액수|가격|비용|요금)(?:과|와|하고|및|은|는|이|가|을|를)?", " ", part))
     date_query = " ".join(parts)
     if not temporal_question(date_query) or mixed_money_question(date_query):
@@ -445,9 +463,13 @@ def amount_assignments(quote):
     return [(claim.field, claim.value) for claim in money_claims(quote)]
 
 
-def amount_evidence(quote, entities, owners=frozenset()):
+def amount_evidence(quote, entities, owners=frozenset(), *, answer_fields=frozenset()):
     """Require a value in the actual offered quote; do not compute or rewrite it."""
     assigned = {claim.field for claim in money_claims(quote) if not owners or claim.owners == owners}
+    if answer_fields:
+        contextual = {money_field_key(match.group()) for match in _MONEY_REFERENT.finditer(quote)
+                      if not owners or money_owners(quote, match.start()) == owners}
+        return answer_fields.issubset(assigned) and entities.issubset(contextual)
     return entities.issubset(assigned) if entities else bool(assigned)
 
 
@@ -455,16 +477,34 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
     """Keep money quotes bounded and check same-version contradictions before selection."""
     targets = money_question_targets(question)
     entities = {field for _, field in targets}
-    if not entities and re.search(_MONEY_FIELDS, question):
+    kind_matches = [match for match in _MONEY_KIND.finditer(question)
+                    if not _MONEY_CONTRAST.match(question[match.end():])]
+    answer_fields = {money_field_key(match.group()) for match in kind_matches}
+    unquoted = " ".join(part for part, quoted in _quotation_parts(question) if not quoted)
+    if not answer_fields:
+        if _MONEY_AMBIGUOUS_EXCLUSION.search(unquoted):
+            return [], []
+        if _MONEY_SUM_REQUEST.search(unquoted):
+            answer_fields = {"합계"}
+        elif _MONEY_DIFFERENCE_REQUEST.search(unquoted):
+            answer_fields = {"차액"}
+        elif re.search(_MONEY_KIND_RAW, unquoted):
+            return [], []
+    entities -= answer_fields
+    if not entities and not answer_fields and re.search(_MONEY_FIELDS, question):
         return [], []
-    first_field = targets[0][0] if targets else None
+    positions = [match for match, _ in targets] + kind_matches
+    first_field = min(positions, key=lambda match: match.start()) if positions else None
     owners = money_owners(question, first_field.start()) if first_field else frozenset(explicit_actors(question, question=True))
-    if len(owners) > 1:
+    requested_owners = {found for match in positions if (found := money_owners(question, match.start()))}
+    if len(owners) > 1 or len(requested_owners) > 1:
         return [], []
     # The API already supplies the bounded, selected-version source. A clear
     # owner/field binding can recover a quote omitted by the top retrieval hits;
     # unknown subjects and generic price questions keep retrieval-only offers.
-    supplement = bool(entities and owners and source_blocks is not None)
+    supplement = bool((entities or answer_fields) and owners and source_blocks is not None)
+    required = answer_fields or entities
+    condition_entities = entities | answer_fields
     retrieved = {block["id"] for block in hits}
     blocks = [*hits, *(block for block in (source_blocks or []) if block["id"] not in retrieved)]
     facts, offers, blocking = {}, [], []
@@ -475,8 +515,8 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
             unsafe = False
             for begin, end in zip(begins, ends, strict=True):
                 clause = segment[begin:end]
-                mentions = [match for match in _MONEY_ENTITY.finditer(segment, begin, end)
-                            if related_money_field(money_field_key(match.group()), entities)]
+                mentions = [match for match in (_MONEY_REFERENT if answer_fields else _MONEY_ENTITY).finditer(segment, begin, end)
+                            if related_money_field(money_field_key(match.group()), condition_entities)]
                 related = any(not owners or not (found := money_owners(segment, match.start())) or owners & found
                               for match in mentions)
                 if related and (_CONDITIONAL_BRANCH.search(clause) or _DUTY_DENIAL.search(clause)
@@ -484,19 +524,21 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
                     blocking.append(block)
                     unsafe = True
             complete_claims = money_claims(segment)
-            ambiguous_scope = any(claim.field not in entities and any(
+            ambiguous_scope = any(claim.field not in required and any(
                 target == money_base_field(target) and money_base_field(claim.field) == target
-                for target in entities) and (not owners or claim.owners == owners) for claim in complete_claims)
+                for target in required) and (not owners or claim.owners == owners) for claim in complete_claims)
             if ambiguous_scope:
                 blocking.append(block)
-            if unsafe or ambiguous_scope or not amount_evidence(segment, entities, owners):
+            if unsafe or ambiguous_scope:
                 continue
             for claim in complete_claims:
-                if (not entities or claim.field in entities) and (not owners or claim.owners == owners):
+                if (not required or claim.field in required) and (not owners or claim.owners == owners):
                     facts.setdefault(claim.field, {}).setdefault(claim.value, block)
+            if not amount_evidence(segment, entities, owners, answer_fields=answer_fields):
+                continue
             if (block["id"] in retrieved or supplement) and any(word in segment.casefold() for word in words):
                 quote = segment.strip()[:350]
-                if amount_evidence(quote, entities, owners) and complete_money_quote(quote, segment):
+                if amount_evidence(quote, entities, owners, answer_fields=answer_fields) and complete_money_quote(quote, segment):
                     offers.append({"id": block["id"], "quote": quote, "context": segment[:380]})
     conflicts = [block for values in facts.values() if len(values) > 1 for block in values.values()]
     if blocking or conflicts:

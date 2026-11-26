@@ -596,6 +596,39 @@ class WorkflowTests(unittest.TestCase):
                 original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
             self.assertEqual(original[0]["text"], raw)
 
+    def test_stated_money_kinds_use_latest_ocr_and_never_compute_missing_results(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        raw = "구매자의 보증금 반환액은 18,000원이다."
+        version = self.upload_version("stated-refund.txt",raw.encode())
+        base = self.upload_version("base-not-refund.txt","구매자의 보증금은 18,000원이다.".encode())
+        components = self.upload_version("components-not-total.txt","구매자의 대금은 18,000원이며 보증금은 3,000원이다.".encode())
+        with transaction(self.engine) as connection:
+            blocks = connection.execute(select(versions.c.blocks).where(versions.c.id==version)).scalar_one()
+            blocks[0].update(source="ocr",engine="synthetic-stated-kind",page=1)
+            connection.execute(versions.update().where(versions.c.id==version).values(blocks=blocks,state="parsed_ocr"))
+        query={"text":"구매자의 보증금 반환금액은 얼마인가요?"}
+        model=FirstOfferModel()
+        with (patch("ai_routes.provider",return_value=model) as factory,
+              patch("ai_routes.settings",return_value={"provider":"local","ready":True,"external":False})):
+            self.assertEqual(self.post(f"/versions/{version}/ask",query,self.other).status_code,404)
+            factory.assert_not_called()
+            self.assertEqual(self.post(f"/versions/{version}/ask",query).json()["answer"],raw)
+            with patch.object(model,"choose",wraps=model.choose) as choose:
+                self.assertFalse(self.post(f"/versions/{base}/ask",query).json()["verified_answer"])
+                self.assertFalse(self.post(f"/versions/{components}/ask",{"text":"구매자의 대금과 보증금의 합계는 얼마인가요?"}).json()["verified_answer"])
+                choose.assert_not_called()
+            path=f"/versions/{version}/ocr/1/corrections"
+            self.post(path,{"text":raw.replace("반환액","총액"),"reason":"합성 금액 종류 대조"}).raise_for_status()
+            self.assertFalse(self.post(f"/versions/{version}/ask",query).json()["verified_answer"])
+            latest=raw.replace("반환액","반환 금액").replace("18,000","−29,000")
+            self.post(path,{"text":latest,"previous_id":1,"reason":"합성 최신 반환 금액"}).raise_for_status()
+            result=self.post(f"/versions/{version}/ask",query).json()
+            self.assertEqual((result["answer"],result["refs"][0]["correction_id"]),(latest,2))
+            with self.engine.connect() as connection:
+                self.assertEqual(connection.execute(select(versions.c.blocks).where(versions.c.id==version)).scalar_one()[0]["text"],raw)
+
     def test_joint_money_date_answers_require_both_latest_fields_and_preserve_source(self):
         class FirstOfferModel(SimulatedModel):
             def choose(self, prompt, labels):
