@@ -269,13 +269,19 @@ _MONEY_ANCHOR = re.compile(_MONEY_FIELDS + r"|금액|총액|액수|가격|비용
 _MONEY_HOW_MUCH = re.compile(r"얼마(?:인가요|인가|인지|입니까|예요|야|죠|가|를)?(?![가-힣])|몇\s*(?:원|달러|유로)")
 _MONEY_FIELD_QUESTION = re.compile(r"(?:금액|총액|액수)(?:은|는|이|가)(?=\s|[?？]|$)|(?:금액|총액|액수)[을를]\s*(?:알려|말해|확인)")
 _MONEY_NUMBER = r"[+\-−]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-_MONEY_AFTER = r"(?=$|[\s.,;:!?。%()\"'“”‘’]|이다|입니다|이며|이고|으로|로|부터|까지|을|은|이|의|에|씩|정)"
+_MONEY_DELIMITER = r"[\s.,;:!?。()\"'“”‘’]"
+_MONEY_AFTER = (
+    r"(?=$|" + _MONEY_DELIMITER
+    + r"|(?:이다|입니다|이며|이고|으로|로|부터|까지|을|를|은|는|이|가|의|에서|에|씩|정)(?:는|도|만)?(?=$|"
+    + _MONEY_DELIMITER + r")|(?:이상|이하|미만|초과)(?:이다|입니다|이며|이고)?(?=$|" + _MONEY_DELIMITER + r"))"
+)
+_MONEY_NUMBER_END = r"(?!\d|[,.]\d|[A-Za-z_])"
 _MONEY_KOREAN = r"[영공일이삼사오육칠팔구십백천만억조]+"
 _MONEY_VALUE = re.compile(
-    r"(?<![\d,.A-Za-z])(?:[₩￦$€]\s*" + _MONEY_NUMBER
-    + r"|(?:KRW|USD|EUR|JPY|CNY|GBP)\s+" + _MONEY_NUMBER
+    r"(?<![\d,.A-Za-z])(?:(?:[₩￦$€]\s*" + _MONEY_NUMBER
+    + r"|(?:KRW|USD|EUR|JPY|CNY|GBP)\s+" + _MONEY_NUMBER + r")" + _MONEY_NUMBER_END
     + r"|" + _MONEY_NUMBER + r"\s*(?:[천만억조]\s*)*(?:원|달러|유로|엔|위안|파운드|KRW|USD|EUR|JPY|CNY|GBP|%|퍼센트)"
-    + _MONEY_AFTER + r"|금\s*" + _MONEY_KOREAN + r"\s*원" + _MONEY_AFTER + r")", re.I
+    + r"|금\s*" + _MONEY_KOREAN + r"\s*원)" + _MONEY_AFTER, re.I
 )
 _KOREAN_MONEY_FIELD = re.compile(
     r"(?:" + _MONEY_FIELDS + r"|금액|총액|액수)[은는이가:]\s*"
@@ -397,12 +403,16 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
                     unsafe = True
             if unsafe or not amount_evidence(segment, entities, owners):
                 continue
-            for claim in money_claims(segment):
+            complete_claims = money_claims(segment)
+            for claim in complete_claims:
                 if (not entities or claim.field in entities) and (not owners or claim.owners == owners):
                     facts.setdefault(claim.field, {}).setdefault(claim.value, block)
             if (block["id"] in retrieved or supplement) and any(word in segment.casefold() for word in words):
                 offers.extend(offer for offer in candidates(question, [{**block, "text": segment}])
-                              if amount_evidence(offer["quote"], entities, owners))
+                              if amount_evidence(offer["quote"], entities, owners)
+                              and all(any(whole.field == clipped.field and whole.value == clipped.value
+                                          and whole.owners == clipped.owners for whole in complete_claims)
+                                      for clipped in money_claims(offer["quote"])))
     conflicts = [block for values in facts.values() if len(values) > 1 for block in values.values()]
     if blocking or conflicts:
         included = {offer["id"] for offer in offers}
