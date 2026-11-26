@@ -52,7 +52,10 @@ def main():
         parser.error('지원하는 인수인계 목록이 아닙니다.')
     entries = dict(manifest['files'])
     if args.check_models:
-        entries.update(manifest.get('local_models', {}))
+        # Tracked adapter JSON already has a source receipt with LF handling.
+        # An optional model receipt must not replace that with a raw byte check.
+        for relative, expected in manifest.get('local_models', {}).items():
+            entries.setdefault(relative, expected)
     failures = verify(args.root.resolve(), entries)
     report = {'schema':manifest['schema'], 'app_commit':manifest['app_commit'], 'checked_files':len(entries),
               'models_checked':args.check_models, 'passed':not failures, 'failures':failures,

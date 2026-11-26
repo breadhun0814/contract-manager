@@ -1,9 +1,13 @@
 import hashlib
+from contextlib import redirect_stdout
+import io
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from evaluation.verify_handoff import verify
+from evaluation.verify_handoff import main, verify
 
 
 class HandoffIntegrityTests(unittest.TestCase):
@@ -39,3 +43,18 @@ class HandoffIntegrityTests(unittest.TestCase):
             entries={'source.py':{'normalization':'lf','sha256':hashlib.sha256(b'pass\n').hexdigest()}}
             self.assertEqual(verify(root,entries),[])
             self.assertEqual((root/'data.sqlite').read_bytes(),b'private-placeholder')
+
+    def test_optional_models_keep_source_text_normalization_for_tracked_adapter(self):
+        with TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/'adapter.json').write_bytes(b'{"r":8}\r\n')
+            digest=hashlib.sha256(b'{"r":8}\n').hexdigest()
+            manifest={'schema':'contract-manager-handoff-v1','app_commit':'synthetic',
+                      'files':{'adapter.json':{'normalization':'lf','sha256':digest}},
+                      'local_models':{'adapter.json':{'normalization':'raw','sha256':digest}}}
+            path=root/'manifest.json'
+            path.write_text(json.dumps(manifest),encoding='utf-8')
+            output=io.StringIO()
+            with patch('sys.argv',['verify_handoff','--root',str(root),'--manifest',str(path),'--check-models']), redirect_stdout(output):
+                self.assertEqual(main(),0)
+            self.assertEqual(json.loads(output.getvalue())['checked_files'],1)
