@@ -40,7 +40,8 @@ def main():
     os.environ.update(AI_ALLOW_OPENAI='0',HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1')
     model=LocalModel(os.environ['AI_LOCAL_MODEL'],os.environ['AI_LOCAL_ADAPTER'],device='cpu',embedding_path=os.environ['AI_LOCAL_EMBED_MODEL'])
     started=perf_counter();groups=[]
-    for name in (*MODULES, 'synthetic_contract_amount_kinds', 'synthetic_money_units', 'synthetic_money_notation'):
+    for name in (*MODULES, 'synthetic_contract_amount_kinds', 'synthetic_money_units', 'synthetic_money_notation',
+                 'synthetic_money_net_questions'):
         examples=importlib.import_module('evaluation.'+name).cases('confirmation')
         metrics=dict(n=0,correct=0,positive_n=0,correct_citations=0,unnecessary_abstentions=0,
                      wrong_positive_citations=0,negative_n=0,false_citations=0,missing_required_review=0)

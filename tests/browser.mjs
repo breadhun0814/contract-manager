@@ -362,6 +362,12 @@ try {
        expected:'구매자의 보증금은 KRW 84,000이며 구매자의 보증금은 ₩+084000.00이다.',verified:true},
       {name:'통화 표기와 실제 값의 차이 구분',source:'구매자의 보증금은 KRW 84,000이며 구매자의 보증금은 ₩84001.00이다.',verified:false,ids:[1]},
       {name:'같은 값이어도 잘린 소수 인용 보류',source:'참고 '.repeat(110)+'구매자의 보증금은 $125.'+'0'.repeat(60)+'이다.',verified:false,ids:[1],missing:true},
+      {name:'명시된 조정 전 총액 인용',source:'구매자의 보증금은 84,000원이며 구매자의 총액은 840,000원이다.',
+       question:'구매자의 총액은 얼마인가요?',expected:'구매자의 보증금은 84,000원이며 구매자의 총액은 840,000원이다.',verified:true},
+      {name:'제외 후 총액에 조정 전 값을 인용하지 않음',source:'구매자의 보증금은 84,000원이며 구매자의 총액은 840,000원이다.',
+       question:'구매자의 보증금을 제외한 총액은 얼마인가요?',verified:false,ids:[1],missing:true},
+      {name:'계산 결과를 명시된 계약금액으로 대체하지 않음',source:'구매자의 보증금은 84,000원이며 구매자의 수리비는 92,000원이며 구매자의 계약금액은 840,000원이다.',
+       question:'구매자의 보증금과 수리비를 더한 계약금액은 얼마인가요?',verified:false,ids:[1],missing:true},
     ]) {
       await page.getByRole('button',{name:'← 계약 목록'}).click();
       await page.getByLabel('계약명',{exact:true}).fill('합성 금액 '+scenario.name);
