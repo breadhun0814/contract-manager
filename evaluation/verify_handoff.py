@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 TEXT_SUFFIXES = frozenset(('.py','.md','.json','.jsonl','.log','.txt','.toml','.ini','.cfg','.yaml','.yml',
-                           '.ps1','.js','.mjs','.cjs','.ts','.tsx','.css','.html','.csv','.lock'))
+                           '.ps1','.js','.mjs','.cjs','.ts','.tsx','.css','.html','.csv','.lock','.in','.example'))
 
 
 def file_digest(path, *, text):
