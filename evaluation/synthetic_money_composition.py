@@ -9,7 +9,12 @@ MODULES = ("synthetic_amount_evidence", "synthetic_money_claims", "synthetic_mon
 
 def cases(seed=20261126, count=1000):
     rng=random.Random(seed)
-    parents=[(name,row) for name in MODULES for row in importlib.import_module("evaluation."+name).cases("development")]
+    families=[(name,[row for row in importlib.import_module("evaluation."+name).cases("development")
+                     if not (name=="synthetic_money_requests" and row["name"]=="explicit_source_inspection")]) for name in MODULES]
+    # A source-inspection query without a named party may legitimately retrieve
+    # another party's text; the ownership invariance oracle does not apply to it.
+    parents=[(name,rows[index]) for index in range(max(len(rows) for _,rows in families))
+             for name,rows in families if index<len(rows)]
     seen=set();rows=[]
     fields=("보증금","대금","수리비","임대료","수수료","총액","합계")
     attempt=0
