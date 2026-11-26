@@ -26,7 +26,7 @@ def cases(suite):
         add(f"request_{index}_priced",raw,query,raw)
         add(f"request_{index}_unpriced",no_value,query)
     for index,property in enumerate(("금액","액수","가격")):
-        source=f"{owner}의 {field} {property}은 {value}이다."
+        source=f"{owner}의 {field} {property}{'은' if (ord(property[-1])-ord('가'))%28 else '는'} {value}이다."
         query=f"{owner}의 {field} 금액은 얼마인가요?"
         add(f"property_{index}_stated",source,query,source)
         joined=source.replace(field+" "+property,field+property)
