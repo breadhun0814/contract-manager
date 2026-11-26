@@ -358,6 +358,10 @@ try {
       {name:'명시한 통화와 원문 단위 일치',source:'구매자의 보증금은 840 USD이다.',question:'구매자의 보증금은 몇 달러인가요?',expected:'구매자의 보증금은 840 USD이다.',verified:true},
       {name:'다른 통화를 환산 없이 인용하지 않음',source:'구매자의 보증금은 840 USD이다.',question:'구매자의 보증금은 몇 원인가요?',verified:false,ids:[1],missing:true},
       {name:'비율을 절대 금액으로 인용하지 않음',source:'구매자의 보증금은 기준금액의 7%로 정한다.',question:'구매자의 보증금은 몇 원인가요?',verified:false,ids:[1],missing:true},
+      {name:'동일 금액의 통화 표기 차이 허용',source:'구매자의 보증금은 KRW 84,000이며 구매자의 보증금은 ₩+084000.00이다.',
+       expected:'구매자의 보증금은 KRW 84,000이며 구매자의 보증금은 ₩+084000.00이다.',verified:true},
+      {name:'통화 표기와 실제 값의 차이 구분',source:'구매자의 보증금은 KRW 84,000이며 구매자의 보증금은 ₩84001.00이다.',verified:false,ids:[1]},
+      {name:'같은 값이어도 잘린 소수 인용 보류',source:'참고 '.repeat(110)+'구매자의 보증금은 $125.'+'0'.repeat(60)+'이다.',verified:false,ids:[1],missing:true},
     ]) {
       await page.getByRole('button',{name:'← 계약 목록'}).click();
       await page.getByLabel('계약명',{exact:true}).fill('합성 금액 '+scenario.name);
