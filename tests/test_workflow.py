@@ -596,6 +596,41 @@ class WorkflowTests(unittest.TestCase):
                 original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
             self.assertEqual(original[0]["text"], raw)
 
+    def test_money_retrieval_supplements_only_the_selected_version_and_latest_ocr(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        note = "구매자의 보증금 금액은 분류 항목이며 문서 번호는 N021이다."
+        raw = "구매자의 보증금은 21,000원이다."
+        version = self.upload_version("missed-money-source.txt", (note + "\n" + raw).encode())
+        with transaction(self.engine) as connection:
+            blocks = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
+            blocks[1].update(source="ocr", engine="synthetic-retrieval", page=1)
+            connection.execute(versions.update().where(versions.c.id == version).values(blocks=blocks, state="parsed_ocr"))
+        other_version = self.upload_version("different-version-money.txt", (note + "\n" + raw.replace("구매자", "공급자")).encode())
+        question = {"text": "구매자의 보증금은 얼마인가요?"}
+        model = FirstOfferModel()
+        with (patch("ai_routes.provider", return_value=model) as factory,
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}),
+              patch("ai_routes.search", side_effect=lambda *args: args[3][:1])):
+            self.assertEqual(self.post(f"/versions/{version}/ask", question, self.other).status_code, 404)
+            factory.assert_not_called()
+            first = self.post(f"/versions/{version}/ask", question).json()
+            self.assertEqual((first["verified_answer"], first["answer"], first["refs"][0]["id"]), (True, raw, 2))
+            self.assertFalse(self.post(f"/versions/{other_version}/ask", question).json()["verified_answer"])
+            path = f"/versions/{version}/ocr/2/corrections"
+            self.post(path, {"text": raw.replace("구매자", "공급자"), "reason": "합성 주체 보정"}).raise_for_status()
+            with patch.object(model, "choose", wraps=model.choose) as choose:
+                self.assertFalse(self.post(f"/versions/{version}/ask", question).json()["verified_answer"])
+                choose.assert_not_called()
+            revised = raw.replace("21,000", "−37,000")
+            self.post(path, {"text": revised, "previous_id": 1, "reason": "합성 최신 금액 보정"}).raise_for_status()
+            latest = self.post(f"/versions/{version}/ask", question).json()
+            self.assertEqual((latest["verified_answer"], latest["answer"], latest["refs"][0]["correction_id"]), (True, revised, 2))
+            self.assertFalse(self.post(f"/versions/{other_version}/ask", question).json()["verified_answer"])
+            with self.engine.connect() as connection:
+                self.assertEqual(connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()[1]["text"], raw)
+
     def test_money_claims_filter_other_owners_before_model_selection(self):
         class FirstOfferModel(SimulatedModel):
             def choose(self, prompt, labels):

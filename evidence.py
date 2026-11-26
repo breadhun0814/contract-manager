@@ -373,6 +373,10 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
     owners = money_owners(question, first_field.start()) if first_field else frozenset(explicit_actors(question, question=True))
     if len(owners) > 1:
         return [], []
+    # The API already supplies the bounded, selected-version source. A clear
+    # owner/field binding can recover a quote omitted by the top retrieval hits;
+    # unknown subjects and generic price questions keep retrieval-only offers.
+    supplement = bool(entities and owners and source_blocks is not None)
     retrieved = {block["id"] for block in hits}
     blocks = [*hits, *(block for block in (source_blocks or []) if block["id"] not in retrieved)]
     facts, offers, blocking = {}, [], []
@@ -396,13 +400,13 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
             for claim in money_claims(segment):
                 if (not entities or claim.field in entities) and (not owners or claim.owners == owners):
                     facts.setdefault(claim.field, {}).setdefault(claim.value, block)
-            if block["id"] in retrieved and any(word in segment.casefold() for word in words):
+            if (block["id"] in retrieved or supplement) and any(word in segment.casefold() for word in words):
                 offers.extend(offer for offer in candidates(question, [{**block, "text": segment}])
                               if amount_evidence(offer["quote"], entities, owners))
     conflicts = [block for values in facts.values() if len(values) > 1 for block in values.values()]
     if blocking or conflicts:
         included = {offer["id"] for offer in offers}
-        review = {block["id"]: block for block in [*(block for block in hits if block["id"] in included),
+        review = {block["id"]: block for block in [*(block for block in blocks if block["id"] in included),
                                                    *blocking, *conflicts]}
         return [], list(review.values())[:4]
     return offers[:10], []
@@ -757,6 +761,6 @@ def choose_evidence(model, question, hits, *, guarded=True, source_blocks=None):
     if not isinstance(label, str) or label not in choices or label == labels[0]:
         return "", []
     selected = choices[label]
-    block = next(block for block in hits if block["id"] == selected["id"])
+    block = next(block for block in [*hits, *(source_blocks or [])] if block["id"] == selected["id"])
     return selected["quote"], [block]
 
