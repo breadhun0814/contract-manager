@@ -127,6 +127,12 @@ _COURTEOUS_TIME_TAIL = re.compile(
     r"(?<![A-Za-z0-9가-힣])(?:알려|말해|말씀해|확인해)\s*주"
     r"(?:시겠어요|실래요|실\s*수\s*있(?:나요|을까요))\s*[?？!！.。]*\s*$"
 )
+_SPACED_TIME_TAIL = re.compile(
+    r"(?<![A-Za-z0-9가-힣])(?:"
+    + _TIME_REQUEST_FRAME.pattern.replace("어떻게(?:", r"어떻게\s*(?:") + "|"
+    + _TIME_INTERROGATIVE.pattern.replace("언제(?:까지)?", r"언제\s*(?:까지\s*)?")
+    + r")\s*[?？!！.。]*\s*$"
+)
 
 
 def _quotation_parts(text):
@@ -158,7 +164,7 @@ def content_words(text, *, question=False):
     parts = list(_quotation_parts(text.casefold()))
     if question and temporal_question(text) and parts and not parts[-1][1]:
         # A request at the end of a time question is grammar, not its document name.
-        parts[-1] = (_COURTEOUS_TIME_TAIL.sub("언제", parts[-1][0]), False)
+        parts[-1] = (_SPACED_TIME_TAIL.sub("언제", _COURTEOUS_TIME_TAIL.sub("언제", parts[-1][0])), False)
     tokens = [(token, quoted) for part, quoted in parts
               for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", part)]
     last_action = -1
