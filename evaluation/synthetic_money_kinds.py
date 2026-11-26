@@ -19,6 +19,8 @@ def cases(suite):
     rows = []
     for index, field in enumerate(fields):
         other = fields[(index + 1) % len(fields)]
+        joined_field = field + particle(field,"과","와")
+        other_object = other + particle(other,"을","를")
         base = f"{actor}의 {field}{particle(field,'은','는')} {first:,}원이다."
 
         def add(name, source, query, expected=""):
@@ -31,27 +33,27 @@ def cases(suite):
             source = f"{actor}의 {field} {topic} {value:,}원이다."
             query = f"{actor}의 {field} {topic} 얼마인가요?"
             add(kind+"_stated",source,query,source)
-            together = f"{actor}의 {field}과 {other}의 {topic} {value:,}원이다."
-            add(kind+"_stated_topics",together,f"{actor}의 {field}과 {other}의 {topic} 얼마인가요?",together)
+            together = f"{actor}의 {joined_field} {other}의 {topic} {value:,}원이다."
+            add(kind+"_stated_topics",together,f"{actor}의 {joined_field} {other}의 {topic} 얼마인가요?",together)
             qualified = source.replace(kind,qualifier+" "+kind)
             add(kind+"_qualified",qualified,query.replace(kind,qualifier+" "+kind),qualified)
             if kind in ("반환액","환급액"):
                 alias = source.replace(kind,kind[:-1]+" 금액")
                 add(kind+"_alias",alias,query.replace(kind,kind[:-1]+"금액"),alias)
             elif kind == "합계":
-                explicit = f"{actor}의 {field}과 {other}을 더한 합계는 {value:,}원이다."
-                add(kind+"_operation_stated",explicit,f"{actor}의 {field}과 {other}을 더하면 얼마인가요?",explicit)
+                explicit = f"{actor}의 {joined_field} {other_object} 더한 합계는 {value:,}원이다."
+                add(kind+"_operation_stated",explicit,f"{actor}의 {joined_field} {other_object} 더하면 얼마인가요?",explicit)
             elif kind == "차액":
-                explicit = f"{actor}의 {field}에서 {other}을 차감한 차액은 {value:,}원이다."
-                add(kind+"_operation_stated",explicit,f"{actor}의 {field}에서 {other}을 빼면 얼마인가요?",explicit)
+                explicit = f"{actor}의 {field}에서 {other_object} 차감한 차액은 {value:,}원이다."
+                add(kind+"_operation_stated",explicit,f"{actor}의 {field}에서 {other_object} 빼면 얼마인가요?",explicit)
             else:
                 explicit = (f"{actor}의 {field}{particle(field,'은','는')} {first:,}원이며 "
                             f"{other}{particle(other,'은','는')} {second:,}원이고 총액은 {value:,}원이다.")
-                add(kind+"_components_and_total",explicit,f"{actor}의 {field}과 {other}의 총액은 얼마인가요?",explicit)
+                add(kind+"_components_and_total",explicit,f"{actor}의 {joined_field} {other}의 총액은 얼마인가요?",explicit)
             add(kind+"_base_not_answer",base,query)
             components = (f"{actor}의 {field}{particle(field,'은','는')} {first:,}원이며 "
                           f"{other}{particle(other,'은','는')} {second:,}원이다.")
-            add(kind+"_not_computed",components,f"{actor}의 {field}과 {other}의 {topic} 얼마인가요?")
+            add(kind+"_not_computed",components,f"{actor}의 {joined_field} {other}의 {topic} 얼마인가요?")
             wrong = "총액" if kind != "총액" else kinds[0]
             add(kind+"_wrong_kind",source.replace(kind,wrong),query)
             add(kind+"_wrong_owner",source.replace(actor,outsider),query)
