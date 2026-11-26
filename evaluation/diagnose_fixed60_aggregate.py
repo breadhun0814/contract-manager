@@ -78,6 +78,11 @@ def main():
                         for segment in segments:
                             if gold not in segment:continue
                             subjects=evidence.explicit_actors(segment)
+                            features['gold_source_subject_count_'+str(min(len(subjects),2))]+=1
+                            if actors and actors!=subjects:
+                                features['actor_mismatch_source_count_'+str(min(len(subjects),2))]+=1
+                                features['actor_mismatch_document_alias_marker_'+str(any(
+                                    __import__('re').search(r'이하|뜻한다|칭한다|라\s*한다|정의',b['text']) for b in blocks))]+=1
                             gates={'duty_scope_matches':bool(evidence.matches_duty(segment,scope)),
                                    'subject_matches':bool(not actors or actors==subjects),
                                    'multiple_source_subjects':len(subjects)>1,
