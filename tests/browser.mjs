@@ -344,6 +344,13 @@ try {
        question:'구매자의 대금과 보증금의 합계는 얼마인가요?',missing:true,verified:false,ids:[1]},
       {name:'기본 금액을 반환액으로 사용하지 않음',source:ownedMoney,
        question:'구매자의 보증금 반환금액은 얼마인가요?',missing:true,verified:false,ids:[1]},
+      {name:'자연스러운 금액 요청',source:'구매자의 보증금 금액은 84,000원이다.',
+       question:'구매자의 보증금 금액 좀 알려줘',expected:'구매자의 보증금 금액은 84,000원이다.',verified:true},
+      {name:'금액 없는 자연스러운 요청 보류',source:'구매자는 2289-04-17까지 보증금을 납부한다.',
+       question:'구매자의 보증금은 얼만가요?',missing:true,verified:false,ids:[1]},
+      {name:'다른 조항의 금액 조건 대조',source:'제3조 (정산) '+ownedMoney+' 제8조를 적용한다.\n제8조 (특칙) 검사에 불합격한 경우 위 금액을 감액한다.',verified:false,ids:[1,2]},
+      {name:'생략된 금액 조건 대조',source:ownedMoney+'\n다만 검사에 불합격한 경우 위 금액을 감액한다.',verified:false,ids:[1,2]},
+      {name:'다른 비용을 가리키는 조건 분리',source:ownedMoney+'\n구매자의 수리비는 92,000원이다.\n다만 검사에 불합격한 경우 위 금액을 감액한다.',verified:true},
     ]) {
       await page.getByRole('button',{name:'← 계약 목록'}).click();
       await page.getByLabel('계약명',{exact:true}).fill('합성 금액 '+scenario.name);
