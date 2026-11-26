@@ -3,15 +3,15 @@
 2026-11-26 금액 답변의 근거 대조를 로컬에서 보완했습니다. **이번 후속 코드는 미업로드이며 사용자가 다시 요청할 때만 GitHub에 올립니다.** 확인한 원격 `main`은 `ce4b0d822fd4609531cb42ad644b263d7035479c`입니다. 다른 컴퓨터에서 main만 복제하면11월25일 게시본을 받으며 아래 새 로컬 변경은 포함되지 않습니다. 설치·모델·복원 절차는 양쪽에 공통입니다.
 
 - 저장소: https://github.com/breadhun0814/contract-manager
-- 로컬 브랜치: `codex/answer-value-accuracy-20261126`
-- 최신 앱 검증 기준: `36d507edab98a6d8af2ac3de12be2810aa48e703`, 실제 API 반복 도구 `310db4123e0ecb1b735056963725d38090be098a`
+- 로컬 브랜치: `codex/money-claims-20261126` (이전 로컬 브랜치도 보존)
+- 최신 앱 검증 기준: `d0defb742ca510c283c980250b69a44e5fcaabdd`, 실제 모델·OCR·API 통합 소스 `5f45d19`
 - 이전 게시 앱 검증 기준: `146886526d210c2f5db597892e3023fa12c0cf8a`
 - 업로드 전 로컬 마감 인계: `e3b24af59d1600ab876ab37badb1d4ea90c6dd97`
 - 이전 GitHub 인계: `bd213b3654e998d2fe883fb485b575c49836043b`
 - 새 Codex에 전달할 내용: [CONTINUE_PROMPT.md](CONTINUE_PROMPT.md)
-- 최신 결과·실패 기록·한계: [금액 정확도 기록](evaluation/AMOUNT_EVIDENCE_ACCURACY_20261126.md), [기계 판독 기록](evaluation/amount-evidence-accuracy-20261126.json), [전체 검증 이력](evaluation/VERIFICATION.md)
+- 최신 결과·실패 기록·한계: [11월26일 작업 인계](evaluation/WORK_SESSION_20261126.md), [최신 표기·통합 검증](evaluation/MONEY_NOTATION_ACCURACY_20261126.md), [기계 판독 기록](evaluation/money-notation-accuracy-20261126.json), [전체 검증 이력](evaluation/VERIFICATION.md)
 
-**정확도 개선이 최우선입니다. 고정 평가60건은53건 정답이며, 보류6건·오인용1건은 미해결입니다.** 이번에는 같은 사례의 결과가 유지됐습니다. 새 합성 금액 개발32건·확인32건은 각각16→32건 일치, 정답 인용16건 유지·오인용16→0건입니다. 합성 자료의 성과를 실제 기업 계약 정확도로 표시하지 않습니다.
+**정확도 개선이 최우선입니다. 고정 평가60건은53건 정답이며, 보류6건·오인용1건은 미해결입니다.** 게시 main과 같은 검색 문맥의 짝 비교에서 같은 사례에 남았습니다. 새 합성 자료로 항목·당사자·수식어·조건 참조·복합 질문·통화·표기 차이를 보완했고, 고정한 확인12계열420/420(인용206·보류214)을 유지했습니다. 같은 작성자의 관련 합성 구조이며 실제 기업·독립 정확도 평가가 아닙니다.
 
 ## 1. 저장소와 기존 작업 확인
 
@@ -34,7 +34,7 @@ git fetch origin main
 git merge --ff-only origin/main
 ```
 
-AGENTS.md, 이 문서, CONTINUE_PROMPT.md, PLAN.md, README.md, evaluation/VERIFICATION.md를 먼저 읽습니다. 이후 앱 코드가 달라졌다면 과거 검사 결과를 현재 코드의 검사로 간주하지 않습니다. 최신15개 런타임 파일 해시는 `evaluation/amount-evidence-accuracy-20261126.json`의 `runtime_files_sha256_lf`에 있으며 CRLF를 LF로 정규화한 값입니다.11월25일 게시본의 해시는 이전 `evaluation/accuracy-1600-20261125.json`에 있습니다.
+AGENTS.md, 이 문서, CONTINUE_PROMPT.md, PLAN.md, README.md, evaluation/VERIFICATION.md, evaluation/WORK_SESSION_20261126.md를 먼저 읽습니다. 이후 앱 코드가 달라졌다면 과거 검사 결과를 현재 코드의 검사로 간주하지 않습니다. 최신15개 런타임 파일 해시는 `evaluation/money-notation-accuracy-20261126.json`의 `runtime_files_sha256_lf`에 있으며 CRLF를 LF로 정규화한 값입니다.11월25일 게시본의 해시는 이전 `evaluation/accuracy-1600-20261125.json`에 있습니다.
 
 ## 2. 합성 데모부터 설치
 
@@ -160,7 +160,9 @@ $env:AI_EXTRACTION_MODE = 'spans'
 
 ## 6. 인계한 코드의 검증 범위
 
-11월26일 최신 로컬 앱 `36d507e`에서 실제 OCR 활성 SQLite241건 중239건 통과·PG 전용2건 제외, PostgreSQL241건 모두 통과, 빌드·실제 모델/OCR Chrome11개 흐름·합성 백업 복원과 분석 재개를 확인했습니다. 새 금액 API45질의는 인용15·보류30이며 최신 보정·충돌 금액·버전·권한·정리를 대조했습니다. API 반복의 OCR 상태는 합성 메타데이터입니다. 기존 Python 기본 경로 소실을 복구했으며 같은 Windows의 기존 패키지를 보존한 환경입니다. [새 결과와 실패·제한](evaluation/AMOUNT_EVIDENCE_ACCURACY_20261126.md)
+11월26일 최신 로컬 앱 `d0defb7` 상당의 고정 소스 `5f45d19`에서 빌드, 실제 OCR 활성 SQLite307건 중305건 통과·PG 전용2건 제외, PostgreSQL307건 모두 통과·서버 종료, 실제 모델/OCR Chrome33개 흐름·합성 백업 복원과 분석 재개를 확인했습니다. 금액 표기/단위/계약금액/자연어/조건/금액+기한/400문단 원문 API 각5주기45질의(각 인용15·보류30), 오래된 보정409·타 계정404 각5회와 최신 보정·버전·원본·정리를 대조했습니다. API OCR 상태는 합성 메타데이터이며 브라우저의 실제 합성 PDF OCR과 구분합니다. [소스·실패·제한](evaluation/MONEY_NOTATION_ACCURACY_20261126.md)
+
+같은 물리 Windows의 새 폴더와 새 Python3.12.14 핵심 환경에서도 setup-demo.ps1 설치·pip check·307건 중302건 통과(PG2/OCR3 제외), start-demo.ps1의8건 로그인·등록·키워드 검색·재시작 후9건 보존을 확인했습니다. 모델 미연결·verified_answer=false이며 새 ML 설치나 다른 물리 PC 검증이 아닙니다. 원래 환경의 기본 Python 경로 소실 복구와 핵심82개·ML95개 패키지 보존 기록도 이전 단계에 남겼습니다.
 
 아래는11월25일의 이전 게시 코드 기록입니다. 앱 `1468865`에서 SQLite222건 중220건 통과·PG 전용2건 제외, PostgreSQL222건 모두 통과, 실제 모델·OCR Chrome11개 흐름과 합성 백업 복원·분석 재개, 실제 API45질의(인용20·보류25)를 확인했습니다.
 
@@ -181,13 +183,17 @@ $ContractPython = '.\.venv\Scripts\python.exe'
 & $ContractMlPython -m tests.model_smoke --model $env:AI_LOCAL_MODEL --adapter $env:AI_LOCAL_ADAPTER --embed-model $env:AI_LOCAL_EMBED_MODEL --output runs/new-pc-model.json
 & $ContractMlPython -m tests.date_role_rehearsal --object-spacing --cycles 2 --output runs/new-pc-object-api.json
 & $ContractMlPython -m tests.amount_evidence_rehearsal --cycles 5 --output runs/new-pc-amount-api.json
+& $ContractMlPython -m tests.money_notation_rehearsal --cycles 5 --output runs/new-pc-notation-api.json
+& $ContractMlPython -m tests.money_units_rehearsal --cycles 5 --output runs/new-pc-unit-api.json
+& $ContractMlPython -m tests.contract_amount_kinds_rehearsal --cycles 5 --output runs/new-pc-contract-amount-api.json
+& $ContractMlPython -m tests.money_source_soak --cycles 2 --output runs/new-pc-source-api.json
 & $ContractMlPython -m tests.restore_rehearsal --real-model
 ```
 
 ## 7. 다음 개발 우선순위
 
-1. 정확도: 새 합성 자료로 비용 이름과 금액의 연결·지급 주체·여러 항목과 조건이 섞인 문장을 진단합니다. 검색 누락·질문 해석·후보 생성·모델 선택을 분리하고 불필요한 보류와 오인용을 함께 줄입니다. **미해결 보류6건·오인용1건을 완료로 표시하지 않습니다.**
-2. 보호된 평가: 기존 고정60건·이전 확인66건/32건·확인40건/21건·이번 금액 확인32건은 규칙 맞춤 자료로 사용하지 않습니다. 새 개발 자료로 수정한 뒤 코드를 고정하고 집계합니다. 과거 결과보다 나빠진 점·실패도 보존합니다.
+1. 정확도: 새 합성 자료에서 알려지지 않은 비용명·조직명·어순·긴 생략·복합 조건을 진단합니다. 문단 간 답변 결합·기준 없는 계산·환산은 구현돼 있다고 가정하지 않습니다. 검색 누락·질문 해석·후보 생성·모델 선택을 분리하고 불필요한 보류와 오인용을 함께 줄입니다. **미해결 보류6건·오인용1건을 완료로 표시하지 않습니다.**
+2. 보호된 평가: 기존 고정60건·이전 확인66건/32건·확인40건/21건과11월26일 확인12계열420건은 규칙 맞춤 자료로 사용하지 않습니다. evaluation/evaluate_money_matrix.py는 집계 회귀 전용입니다. 새 개발 자료로 수정한 뒤 앱을 고정하고 별도 확인을 실행합니다. 과거보다 나빠진 점·실패도 보존합니다. 문단 변형 자료는 개발용 회귀이며 독립 최종 평가가 아닙니다.
 3. 자료 범위: 단순한 당사자·행위·목적어·달력 기한의 대조를 보완했지만 지원 밖 조직명·약칭·어순·상대 기한과 복합 조건은 남아 있습니다. 원문/모델 출력의 지시를 실행하지 않고 당사자·버전·보정 번호와 인용을 대조합니다.
 4. 실제 자료: 권한 있는 계약을 별도로 받은 경우 [평가 절차](evaluation/REAL_CONTRACT_REVIEW.md)를 따르고 합성 성적과 분리합니다. 운영 적용 전의 인증·백업·보존·보안 검증도 별도입니다.
 
@@ -201,6 +207,10 @@ $ContractPython = '.\.venv\Scripts\python.exe'
 | tests/date_role_rehearsal.py | 실제 모델과 합성 OCR 메타데이터의 API 반복 |
 | evaluation/evaluate_amount_evidence.py, evaluate_fixed60_paired.py | 새 합성 금액 전후 비교와 기존 고정60건의 집계 전용 짝 비교 |
 | tests/test_amount_evidence.py, amount_evidence_rehearsal.py | 금액 근거 회귀와 실제 Qwen·E5의 최신 보정·버전·권한 반복 |
+| evaluation/evaluate_money_matrix.py, evaluate_fixed60_paired.py | 보호된 확인·고정 자료의 개별 사례를 노출하지 않는 집계 회귀 |
+| evaluation/evaluate_money_composition.py, evaluate_money_composition_v2.py | 개발 자료의 다른 당사자 문단 혼합 회귀; 독립 정확도 아님 |
+| tests/money_notation_rehearsal.py, money_units_rehearsal.py, contract_amount_kinds_rehearsal.py | 실제 모델과 합성 OCR 보정·버전·권한 반복 |
+| tests/money_source_soak.py | 400문단 반복, 원본·버전·외래 키·계약/컬렉션 정리·자원 관측 |
 
 ## 8. 이전 인계와 업로드 상태
 
