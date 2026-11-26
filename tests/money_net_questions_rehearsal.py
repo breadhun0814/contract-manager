@@ -83,7 +83,7 @@ def main():
                     updated = base + f"구매자의 총액은 {revised}원이다."
                     literal = question["text"]
                     amendments = [
-                        (raw, "", "구매자의 보증금을 제외한 총액은 얼마인가요?"),
+                        (raw + " 합성 정산 기록을 대조한다.", "", "구매자의 보증금을 제외한 총액은 얼마인가요?"),
                         (updated, updated, literal),
                         (base + f"구매자의 계약금액은 {amount}원이다.", "", "구매자의 보증금과 수리비를 더한 계약금액은 얼마인가요?"),
                         (base + f"구매자의 납부액은 {amount}원이다.", "", "구매자의 보증금과 수리비를 합산한 납부액은 얼마인가요?"),
@@ -93,6 +93,7 @@ def main():
                         question["text"] = query_text
                         response = client.post(path, json={"text": text, "previous_id": correction - 1 or None,
                                                            "reason": "합성 금액 근거 대조"})
+                        assert response.status_code == 200, response.text
                         response.raise_for_status()
                         query(version, correction, expected)
                     stale = client.post(path, json={"text": raw, "previous_id": 1, "reason": "합성 오래된 보정"})
