@@ -4,15 +4,16 @@
 
 - 저장소: https://github.com/breadhun0814/contract-manager
 - 로컬 브랜치: `codex/money-claims-20261126` (이전 로컬 브랜치도 보존)
-- 최신 앱 검증 기준: `c52a1eac68b247b9e7371e9af0f1d2df5e8d7515`
-- 직접 실행 소스: 자동 Chrome·복원 `5c85fa5`, 실제 API `712ca97`, 최종 핵심 회귀 `67b9e9a` (런타임15개 파일은 모두 위 앱과 같음)
+- 최신 앱 검증 기준: `a5ab938f0b30d89e00db73a7fe16297949a9692e`
+- 직접 실행 소스: 자동 Chrome·복원·실제 API `44a32ef`, 핵심 회귀 `a5ab938` (런타임15개 파일은 모두 위 앱과 같음)
 - 이전 게시 앱 검증 기준: `146886526d210c2f5db597892e3023fa12c0cf8a`
 - 업로드 전 로컬 마감 인계: `e3b24af59d1600ab876ab37badb1d4ea90c6dd97`
 - 이전 GitHub 인계: `bd213b3654e998d2fe883fb485b575c49836043b`
 - 새 Codex에 전달할 내용: [CONTINUE_PROMPT.md](CONTINUE_PROMPT.md)
-- 최신 결과·실패 기록·한계: [11월26일 작업 인계](evaluation/WORK_SESSION_20261126.md), [최신 조정 금액·통합 검증](evaluation/MONEY_NET_ACCURACY_20261126.md), [기계 판독 기록](evaluation/money-net-accuracy-20261126.json), [전체 검증 이력](evaluation/VERIFICATION.md)
+- 최신 결과·실패 기록·한계: [11월26일 작업 인계](evaluation/WORK_SESSION_20261126.md), [최신 정확도·통합 검증](evaluation/FINAL_ACCURACY_20261126.md), [기계 판독 기록](evaluation/final-accuracy-20261126.json), [전체 검증 이력](evaluation/VERIFICATION.md)
 
-**정확도 개선이 최우선입니다. 고정 평가60건은53건 정답이며, 보류6건·오인용1건은 미해결입니다.** 게시 main과 같은 검색 문맥의 짝 비교에서 같은 사례에 남았습니다. 새 합성 자료로 항목·당사자·수식어·조건 참조·복합 질문·통화·표기·조정 범위를 보완했고, 고정한 확인13계열432/432(인용210·보류222)을 유지했습니다. 같은 작성자의 관련 합성 구조이며 실제 기업·독립 정확도 평가가 아닙니다.
+**정확도 개선이 최우선입니다.** 고정60건의 기존 엄격 채점은53→54/60, 정답 인용24→25/30, 보류6→5건·오인용1→0건입니다. 기존 정답1건이 답변 없는 검토 근거 형태로 바뀌어 엄격 채점상 오답이며, 이를 허용하는 보조 집계55/60은 기존 점수를 대체하지 않습니다. 남은 보류5건은 미해결입니다. 보호된 합성 확인17계열504/504(인용230·보류274)이며 독립·실제 기업 계약 정확도가 아닙니다. [최신 정확도·직접 검증·남은 원인](evaluation/FINAL_ACCURACY_20261126.md)
+
 
 ## 1. 저장소와 기존 작업 확인
 
@@ -35,7 +36,7 @@ git fetch origin main
 git merge --ff-only origin/main
 ```
 
-AGENTS.md, 이 문서, CONTINUE_PROMPT.md, PLAN.md, README.md, evaluation/VERIFICATION.md, evaluation/WORK_SESSION_20261126.md를 먼저 읽습니다. 이후 앱 코드가 달라졌다면 과거 검사 결과를 현재 코드의 검사로 간주하지 않습니다. 최신15개 런타임 파일 해시는 `evaluation/money-net-accuracy-20261126.json`의 `runtime_files_sha256_lf`에 있으며 CRLF를 LF로 정규화한 값입니다.11월25일 게시본의 해시는 이전 `evaluation/accuracy-1600-20261125.json`에 있습니다.
+AGENTS.md, 이 문서, CONTINUE_PROMPT.md, PLAN.md, README.md, evaluation/VERIFICATION.md, evaluation/WORK_SESSION_20261126.md를 먼저 읽습니다. 이후 앱 코드가 달라졌다면 과거 검사 결과를 현재 코드의 검사로 간주하지 않습니다. 최신15개 런타임 파일 해시는 `evaluation/final-accuracy-20261126.json`의 `runtime_files_sha256_lf`에 있으며 CRLF를 LF로 정규화한 값입니다.11월25일 게시본의 해시는 이전 `evaluation/accuracy-1600-20261125.json`에 있습니다.
 
 ## 2. 합성 데모부터 설치
 
@@ -163,9 +164,9 @@ $env:AI_EXTRACTION_MODE = 'spans'
 
 ## 6. 인계한 코드의 검증 범위
 
-11월26일 최신 앱 `c52a1ea` 상당의 고정 소스에서 빌드, 실제 OCR 활성 SQLite314건 중312건 통과·PG 전용2건 제외, PostgreSQL314건 모두 통과·서버 종료, 실제 모델/OCR의 자동 Chrome36개 흐름·합성 백업 복원과 분석 재개를 확인했습니다. 조정 질문/표기/단위/계약금액/자연어/조건/금액+기한/400문단 원문 API8묶음 각5주기45질의(각 인용15·보류30), 오래된 보정409·타 계정404 각5회와 최신 보정·버전·원본·정리를 대조했습니다. API OCR 상태는 합성 메타데이터이며 브라우저의 실제 합성 PDF OCR과 구분합니다. Chrome·복원·API·핵심 회귀는 위에 적은 서로 다른 고정 소스에서 실행했고 런타임15개 파일 내용이 같습니다. [소스별 결과·최초 실패·재시도·제한](evaluation/MONEY_NET_ACCURACY_20261126.md)
+최신 앱 `a5ab938`에서 빌드·실제 OCR 활성 SQLite323건 중321건 통과(PG 전용2건 제외)·격리 PostgreSQL323건 모두 통과/서버 종료를 확인했습니다. 실제 Qwen v3/E5/Tesseract의 자동 Chrome44개 흐름·합성 백업 복원/분석 재개, 시간 질문 API270질의와 다른8묶음 각45질의, 원문 경계5건을 통과했습니다. API OCR은 합성 상태이며 실제 OCR 검사와 구분합니다. 핵심 회귀는 앱 커밋, 자동 Chrome·복원·API는 `44a32ef`에서 실행했고 런타임15개 내용이 같습니다. [최신 직접 실행·실패·한계](evaluation/FINAL_ACCURACY_20261126.md)
 
-같은 물리 Windows의 새 폴더와 새 Python3.12.14 핵심 환경에서도 setup-demo.ps1 설치·pip check·기본313건 중308건 통과(PG2/OCR3 제외), start-demo.ps1의8건 HTTP 로그인·등록·키워드 검색·재시작 후9건 보존을 확인했습니다. 이후 기존 Tesseract5.5.4를 연결한 실제 OCR3건도 별도로 통과했습니다. 기본313건을 OCR 활성 실행으로 표시하지 않습니다. 모델 미연결·verified_answer=false이며 새 ML 설치나 다른 물리 PC 검증이 아닙니다. 원래 환경의 기본 Python 경로 소실 복구와 핵심82개·ML95개 패키지 보존 기록도 이전 단계에 남겼습니다.
+최신 앱의 새 소스 폴더에서도 오늘 앞 단계에서 새로 설치한 핵심 환경과 기존 Tesseract를 재사용해 실제 OCR 활성321/323(PG 전용2건 제외), HTTP 데모8→등록9→재시작 후9건 보존을 확인했습니다. 모델 미연결·verified_answer=false입니다. 앞 단계 c52의 새 핵심 환경 설치·setup-demo.ps1·pip check와 구분하며 최신 앱에서 새 환경을 다시 설치한 결과가 아닙니다. 새 ML 설치/다른 물리 PC 검증은 아닙니다. 원래 환경의 Python 경로 복구·핵심82개/ML95개 패키지 보존도 이전 기록에 남겼습니다.
 
 아래는11월25일의 이전 게시 코드 기록입니다. 앱 `1468865`에서 SQLite222건 중220건 통과·PG 전용2건 제외, PostgreSQL222건 모두 통과, 실제 모델·OCR Chrome11개 흐름과 합성 백업 복원·분석 재개, 실제 API45질의(인용20·보류25)를 확인했습니다.
 
@@ -190,14 +191,15 @@ $ContractPython = '.\.venv\Scripts\python.exe'
 & $ContractMlPython -m tests.money_units_rehearsal --cycles 5 --output runs/new-pc-unit-api.json
 & $ContractMlPython -m tests.contract_amount_kinds_rehearsal --cycles 5 --output runs/new-pc-contract-amount-api.json
 & $ContractMlPython -m tests.money_net_questions_rehearsal --cycles 5 --output runs/new-pc-adjusted-amount-api.json
+& $ContractMlPython -m tests.date_question_forms_rehearsal --cycles 5 --output runs/new-pc-time-questions-api.json
 & $ContractMlPython -m tests.money_source_soak --cycles 2 --output runs/new-pc-source-api.json
 & $ContractMlPython -m tests.restore_rehearsal --real-model
 ```
 
 ## 7. 다음 개발 우선순위
 
-1. 정확도: 새 합성 자료에서 알려지지 않은 비용명·조직명·어순·긴 생략·복합 조건을 진단합니다. 문단 간 답변 결합·기준 없는 계산·환산은 구현돼 있다고 가정하지 않습니다. 검색 누락·질문 해석·후보 생성·모델 선택을 분리하고 불필요한 보류와 오인용을 함께 줄입니다. **미해결 보류6건·오인용1건을 완료로 표시하지 않습니다.**
-2. 보호된 평가: 기존 고정60건·이전 확인66건/32건·확인40건/21건과11월26일 확인13계열432건은 규칙 맞춤 자료로 사용하지 않습니다. evaluation/evaluate_money_matrix.py는 집계 회귀 전용입니다. 신규 확인의 최초 원자료는 앱 고정 후 보존했으며 이미 보호된 자료의 후속 회귀에서는 개별 사례를 출력·저장하지 않습니다. 새 개발 자료로 수정한 뒤 앱을 고정하고 별도 확인을 실행합니다. 과거보다 나빠진 점·실패도 보존합니다. 문단 변형 자료는 개발용 회귀이며 독립 최종 평가가 아닙니다.
+1. 정확도: 새 합성 자료에서 알려지지 않은 비용명·조직명·어순·긴 생략·복합 조건을 진단합니다. 문단 간 답변 결합·기준 없는 계산·환산은 구현돼 있다고 가정하지 않습니다. 검색 누락·질문 해석·후보 생성·모델 선택을 분리하고 불필요한 보류와 오인용을 함께 줄입니다. **남은 보류5건과 빈 답변/검토 근거의 엄격 채점 차이1건은 미해결입니다.** 주체2건의 관계·대상/행위2건·조건1건을 새 개발 자료로 진단하고 정답 주석 검토와 제품 개선을 구분합니다.
+2. 보호된 평가: 기존 고정60건·이전 확인66건/32건·확인40건/21건과11월26일 확인17계열504건은 규칙 맞춤 자료로 사용하지 않습니다. evaluation/evaluate_money_matrix.py는 집계 회귀 전용입니다. 신규 확인의 최초 원자료는 앱 고정 후 보존했으며 이미 보호된 자료의 후속 회귀에서는 개별 사례를 출력·저장하지 않습니다. 새 개발 자료로 수정한 뒤 앱을 고정하고 별도 확인을 실행합니다. 과거보다 나빠진 점·실패도 보존합니다. 문단 변형 자료는 개발용 회귀이며 독립 최종 평가가 아닙니다.
 3. 자료 범위: 단순한 당사자·행위·목적어·달력 기한의 대조를 보완했지만 지원 밖 조직명·약칭·어순·상대 기한과 복합 조건은 남아 있습니다. 원문/모델 출력의 지시를 실행하지 않고 당사자·버전·보정 번호와 인용을 대조합니다.
 4. 실제 자료: 권한 있는 계약을 별도로 받은 경우 [평가 절차](evaluation/REAL_CONTRACT_REVIEW.md)를 따르고 합성 성적과 분리합니다. 운영 적용 전의 인증·백업·보존·보안 검증도 별도입니다.
 
