@@ -1,15 +1,17 @@
 # 다른 컴퓨터에서 이어받기
 
-2026-11-25 사용자 요청으로 오후4시까지의 후속 작업과 이 인수인계를 GitHub `main`에 반영합니다. **새 컴퓨터에서는 저장소의 최신 main을 복제하면 됩니다.** 별도 로컬 ZIP이나 외부 전달 목록이 없어도 설치·개발을 시작할 수 있습니다.
+2026-11-26 금액 답변의 근거 대조를 로컬에서 보완했습니다. **이번 후속 코드는 미업로드이며 사용자가 다시 요청할 때만 GitHub에 올립니다.** 확인한 원격 `main`은 `ce4b0d822fd4609531cb42ad644b263d7035479c`입니다. 다른 컴퓨터에서 main만 복제하면11월25일 게시본을 받으며 아래 새 로컬 변경은 포함되지 않습니다. 설치·모델·복원 절차는 양쪽에 공통입니다.
 
 - 저장소: https://github.com/breadhun0814/contract-manager
-- 앱 검증 기준: `146886526d210c2f5db597892e3023fa12c0cf8a`
+- 로컬 브랜치: `codex/answer-value-accuracy-20261126`
+- 최신 앱 검증 기준: `36d507edab98a6d8af2ac3de12be2810aa48e703`, 실제 API 반복 도구 `310db4123e0ecb1b735056963725d38090be098a`
+- 이전 게시 앱 검증 기준: `146886526d210c2f5db597892e3023fa12c0cf8a`
 - 업로드 전 로컬 마감 인계: `e3b24af59d1600ab876ab37badb1d4ea90c6dd97`
 - 이전 GitHub 인계: `bd213b3654e998d2fe883fb485b575c49836043b`
 - 새 Codex에 전달할 내용: [CONTINUE_PROMPT.md](CONTINUE_PROMPT.md)
-- 현재 결과·실패 기록·한계: [최종 정확도 기록](evaluation/ACCURACY_1600_20261125.md), [기계 판독 기록](evaluation/accuracy-1600-20261125.json), [전체 검증 이력](evaluation/VERIFICATION.md)
+- 최신 결과·실패 기록·한계: [금액 정확도 기록](evaluation/AMOUNT_EVIDENCE_ACCURACY_20261126.md), [기계 판독 기록](evaluation/amount-evidence-accuracy-20261126.json), [전체 검증 이력](evaluation/VERIFICATION.md)
 
-**정확도 개선이 최우선입니다. 고정 평가60건은53건 정답이며, 보류6건·오인용1건은 미해결입니다.** 이전 인계의 정답52건은 유지하고 보류1건을 해결했습니다. 합성 자료의 성과를 실제 기업 계약 정확도로 표시하지 않습니다.
+**정확도 개선이 최우선입니다. 고정 평가60건은53건 정답이며, 보류6건·오인용1건은 미해결입니다.** 이번에는 같은 사례의 결과가 유지됐습니다. 새 합성 금액 개발32건·확인32건은 각각16→32건 일치, 정답 인용16건 유지·오인용16→0건입니다. 합성 자료의 성과를 실제 기업 계약 정확도로 표시하지 않습니다.
 
 ## 1. 저장소와 기존 작업 확인
 
@@ -32,7 +34,7 @@ git fetch origin main
 git merge --ff-only origin/main
 ```
 
-AGENTS.md, 이 문서, CONTINUE_PROMPT.md, PLAN.md, README.md, evaluation/VERIFICATION.md를 먼저 읽습니다. 이후 앱 코드가 달라졌다면 과거 검사 결과를 현재 코드의 검사로 간주하지 않습니다. 기능 검증 기록의15개 런타임 파일 해시는 `evaluation/accuracy-1600-20261125.json`의 `runtime_files_sha256_lf`에 있으며 CRLF를 LF로 정규화한 값입니다.
+AGENTS.md, 이 문서, CONTINUE_PROMPT.md, PLAN.md, README.md, evaluation/VERIFICATION.md를 먼저 읽습니다. 이후 앱 코드가 달라졌다면 과거 검사 결과를 현재 코드의 검사로 간주하지 않습니다. 최신15개 런타임 파일 해시는 `evaluation/amount-evidence-accuracy-20261126.json`의 `runtime_files_sha256_lf`에 있으며 CRLF를 LF로 정규화한 값입니다.11월25일 게시본의 해시는 이전 `evaluation/accuracy-1600-20261125.json`에 있습니다.
 
 ## 2. 합성 데모부터 설치
 
@@ -158,7 +160,9 @@ $env:AI_EXTRACTION_MODE = 'spans'
 
 ## 6. 인계한 코드의 검증 범위
 
-앱 코드 `1468865`에서 같은 Windows 컴퓨터의 기존 환경으로 SQLite222건 중220건 통과·PG 전용2건 제외, PostgreSQL222건 모두 통과, 실제 모델·OCR Chrome11개 흐름과 합성 백업 복원·분석 재개, 실제 API45질의(인용20·보류25)를 확인했습니다. API 반복의 OCR 상태는 합성 메타데이터입니다.
+11월26일 최신 로컬 앱 `36d507e`에서 실제 OCR 활성 SQLite241건 중239건 통과·PG 전용2건 제외, PostgreSQL241건 모두 통과, 빌드·실제 모델/OCR Chrome11개 흐름·합성 백업 복원과 분석 재개를 확인했습니다. 새 금액 API45질의는 인용15·보류30이며 최신 보정·충돌 금액·버전·권한·정리를 대조했습니다. API 반복의 OCR 상태는 합성 메타데이터입니다. 기존 Python 기본 경로 소실을 복구했으며 같은 Windows의 기존 패키지를 보존한 환경입니다. [새 결과와 실패·제한](evaluation/AMOUNT_EVIDENCE_ACCURACY_20261126.md)
+
+아래는11월25일의 이전 게시 코드 기록입니다. 앱 `1468865`에서 SQLite222건 중220건 통과·PG 전용2건 제외, PostgreSQL222건 모두 통과, 실제 모델·OCR Chrome11개 흐름과 합성 백업 복원·분석 재개, 실제 API45질의(인용20·보류25)를 확인했습니다.
 
 직전 `cb436e3`의 실제 모델240건과 최종 `1468865`의240건 규칙 검사·비의무42건 실제 모델 검사를 구분합니다. 이번 GitHub 인계의 새 설치·게시 확인은 [게시 인계 기록](evaluation/GITHUB_HANDOFF_20261125.md)에 따로 적습니다. **다른 물리 PC·실제 기업 계약·독립 OCR 정확도·외부 OpenAI·Linux·SSO·TLS·운영 배포는 미검증**입니다. 합성 자료는 같은 작성자·관련 구조 계열이며 독립 성능 평가가 아닙니다.
 
@@ -176,27 +180,30 @@ $ContractPython = '.\.venv\Scripts\python.exe'
 ```powershell
 & $ContractMlPython -m tests.model_smoke --model $env:AI_LOCAL_MODEL --adapter $env:AI_LOCAL_ADAPTER --embed-model $env:AI_LOCAL_EMBED_MODEL --output runs/new-pc-model.json
 & $ContractMlPython -m tests.date_role_rehearsal --object-spacing --cycles 2 --output runs/new-pc-object-api.json
+& $ContractMlPython -m tests.amount_evidence_rehearsal --cycles 5 --output runs/new-pc-amount-api.json
 & $ContractMlPython -m tests.restore_rehearsal --real-model
 ```
 
 ## 7. 다음 개발 우선순위
 
-1. 정확도: 새 합성 개발 자료에서 검색 누락·질문 해석·후보 생성·모델 선택을 분리해 재현하고, 불필요한 보류와 오인용을 함께 줄입니다. **미해결 보류6건·오인용1건을 완료로 표시하지 않습니다.**
-2. 보호된 평가: 기존 고정60건·이전 확인66건/32건·새 확인40건/21건은 규칙 맞춤 자료로 사용하지 않습니다. 새 개발 자료로 수정한 뒤 코드를 고정하고 집계합니다. 과거 결과보다 나빠진 점·실패도 보존합니다.
+1. 정확도: 새 합성 자료로 비용 이름과 금액의 연결·지급 주체·여러 항목과 조건이 섞인 문장을 진단합니다. 검색 누락·질문 해석·후보 생성·모델 선택을 분리하고 불필요한 보류와 오인용을 함께 줄입니다. **미해결 보류6건·오인용1건을 완료로 표시하지 않습니다.**
+2. 보호된 평가: 기존 고정60건·이전 확인66건/32건·확인40건/21건·이번 금액 확인32건은 규칙 맞춤 자료로 사용하지 않습니다. 새 개발 자료로 수정한 뒤 코드를 고정하고 집계합니다. 과거 결과보다 나빠진 점·실패도 보존합니다.
 3. 자료 범위: 단순한 당사자·행위·목적어·달력 기한의 대조를 보완했지만 지원 밖 조직명·약칭·어순·상대 기한과 복합 조건은 남아 있습니다. 원문/모델 출력의 지시를 실행하지 않고 당사자·버전·보정 번호와 인용을 대조합니다.
 4. 실제 자료: 권한 있는 계약을 별도로 받은 경우 [평가 절차](evaluation/REAL_CONTRACT_REVIEW.md)를 따르고 합성 성적과 분리합니다. 운영 적용 전의 인증·백업·보존·보안 검증도 별도입니다.
 
 | 다음 개발 때 볼 파일 | 역할 |
 | --- | --- |
-| evidence.py | 기한 질문·당사자·목적어·조건·부정·비의무 후보 및 인용 선택 |
+| evidence.py | 기한·금액 질문·당사자·목적어·조건·부정·비의무 후보 및 인용 선택 |
 | ai_routes.py | 버전/권한·최신 OCR·검색·전체 원문 범위·조회 중 변경 대조 |
 | clause_links.py | 같은 버전의 조항 참조·인접 조건 후보 |
 | evaluation/evaluate_date_roles.py, evaluate_compound_deadlines.py, evaluate_object_identity.py, evaluate_nonbinding.py | 해당 새 합성 묶음의 전후 비교; Git checkout 필요 |
 | tests/test_object_identity.py, test_nonbinding.py, test_workflow.py | 목적어·조건/부정·버전·권한·OCR 보정 회귀 |
 | tests/date_role_rehearsal.py | 실제 모델과 합성 OCR 메타데이터의 API 반복 |
+| evaluation/evaluate_amount_evidence.py, evaluate_fixed60_paired.py | 새 합성 금액 전후 비교와 기존 고정60건의 집계 전용 짝 비교 |
+| tests/test_amount_evidence.py, amount_evidence_rehearsal.py | 금액 근거 회귀와 실제 Qwen·E5의 최신 보정·버전·권한 반복 |
 
 ## 8. 이전 인계와 업로드 상태
 
-이번 사용자 요청으로 최신 후속 코드와 이 문서를 main에 반영합니다. 보고서와 JSON의 “로컬 전용/미업로드”는 각 개발 시점의 역사 기록으로 보존합니다. **이후 GitHub 업로드는 사용자가 다시 요청한 때만 진행합니다.**
+11월25일 사용자 요청으로 당시 후속 코드와 문서를 main에 반영했습니다.11월26일의 새 금액 개선과 최신 문서는 로컬에만 있습니다. 과거 보고서와 JSON의 “로컬 전용/미업로드”는 각 개발 시점의 기록으로 보존합니다. **이후 GitHub 업로드는 사용자가 다시 요청한 때만 진행합니다.**
 
-기존 `contract-manager-1600-20261125.zip`은 `e3b24af` 기준의 같은 앱 코드와 업로드 전 문서를 담은 보존본입니다. 이전 ZIP/패치/전달 목록은 수정하지 않습니다. 최신 설치 안내는 main을 따릅니다. [업로드 전 HANDOFF 원문](https://github.com/breadhun0814/contract-manager/blob/e3b24af59d1600ab876ab37badb1d4ea90c6dd97/HANDOFF.md), [이전 단계 상세](evaluation/DEADLINE_QUERY_ACCURACY_20261125.md), [전체 검증 이력](evaluation/VERIFICATION.md)을 보존합니다.
+기존 `contract-manager-1600-20261125.zip`은 `e3b24af` 기준의 이전 앱 코드와 업로드 전 문서를 담은 보존본입니다. 이전 ZIP/패치/전달 목록은 수정하지 않습니다. 로컬 후속 변경이 전달되지 않은 다른 PC에서는 게시 main의 설치 안내를 따릅니다. [이전 HANDOFF 원문](https://github.com/breadhun0814/contract-manager/blob/e3b24af59d1600ab876ab37badb1d4ea90c6dd97/HANDOFF.md), [이전 단계 상세](evaluation/DEADLINE_QUERY_ACCURACY_20261125.md), [전체 검증 이력](evaluation/VERIFICATION.md)을 보존합니다.
