@@ -3,7 +3,7 @@
 ```text
 계약 의무 관리 프로젝트를 이어서 작업해줘. 답변 정확도 개선이 최우선이야.
 비공개 GitHub: https://github.com/breadhun0814/contract-manager
-기본 실행 브랜치: main. main의 앱 검증 코드는 a5ab938f0b30d89e00db73a7fe16297949a9692e야.
+기본 실행 브랜치: main. 최신 코드와 검증 범위는 HANDOFF.md와 evaluation/VERIFICATION.md의 첫 후속 체크포인트를 기준으로 확인해줘. 보호된 60문항에서 보류 6건은 아직 미해결이야.
 실험 보존 브랜치: codex/question-exception-1540-20261126, 보류 표시 커밋6aa1c0f.
 실험 앱0eb190b는 추가 오인용 때문에 사용 보류됐고 main에 적용하지 않았어.
 

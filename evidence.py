@@ -55,7 +55,8 @@ _CONDITIONAL_BRANCH = re.compile(
 )
 _ACTION_MODIFIERS = r"(?:하여야하는|해야하는|하여서는|해서는|해선|하여야|해야|하는지|하는가|하도록|한다|하는|하며|하고|하되|하지|할)"
 _ACTION_ENDING = re.compile(_ACTION_MODIFIERS + "$")
-_DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split())
+_REVIEW_ACTIONS = {"확인", "처리"}
+_DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split()) | _REVIEW_ACTIONS
 ACTION_TERMS = {"반납": "반환", "송부": "발송"}
 _DEADLINE_NOUN = (r"(?P<action>" + "|".join(sorted(_DUTY_ACTIONS))
                   + r")(?:(?:하여야|해야)(?:하는|할)|하는|할)?(?:기한|시한|마감일|마감|일자|날짜|시점|시기|기일|일|날)")
@@ -81,7 +82,7 @@ _ACTION_QUERY_FORM = re.compile(
     r"해야(?:해(?:요)?|하나(?:요)?|하니|하냐|할까(?:요)?|하죠|되나(?:요)?|됩니까)|하여야(?:하나(?:요)?|하죠))"
 )
 _AFFIRMATIVE_DUTY = re.compile(
-    r"(?<![가-힣])(?:" + "|".join(sorted(_DUTY_ACTIONS))
+    r"(?<![가-힣])(?P<action>" + "|".join(sorted(_DUTY_ACTIONS))
     + r")(?:한다|합니다|(?:해야|하여야)\s*(?:한다|합니다))[.。]?$"
 )
 _NONBINDING_PREDICATE = re.compile(
@@ -95,6 +96,11 @@ _DUTY_REFERENCE = re.compile(
     r"(?<![가-힣])(?:위|이|해당|상기)\s*(?:(?P<action>"
     + "|".join(sorted(_DUTY_ACTIONS))
     + r")\s*)?(?:의무|기한)(?:은|는|이|가|을|를|에|의)?(?=[\s,.!?;:。]|$)"
+)
+_SCOPED_ARTICLE_EXEMPTION = re.compile(
+    r"(?:다만\s+)?(?P<trigger>[가-힣0-9 \t]{1,80}\s+경우)[ ,]*"
+    r"(?P<article>제\s*\d{1,4}\s*조(?:\s*의\s*\d{1,3})?)\s*의\s*"
+    r"(?P<duty>(?P<action>" + "|".join(sorted(_DUTY_ACTIONS)) + r")\s+의무를\s+면제한다)[.。]?$"
 )
 _SEPARATE_DUTY = re.compile(
     r"(?P<object>[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,3})[을를]\s+(?P<action>"
@@ -245,10 +251,62 @@ def independent_condition(segment, scope, actors=(), literal_object=None):
                      or (actors and other_actor and not set(actors) & other_actor)))
 
 
+def independent_article_exemption(links, source, related, scope, actors, literal_object):
+    from clause_links import HEADING, HEADING_TITLE
+
+    section = links.sections[source]
+    identifier = related["id"]
+    if (links.mentions[identifier] != {section} or links.named_mentions[identifier]
+            or links.sections[identifier] in links.mentions[source]):
+        return False
+    text = related["text"].strip()
+    if heading := HEADING.match(text):
+        text = text[heading.end():]
+        if title := HEADING_TITLE.match(text):
+            text = text[title.end():].lstrip()
+    if len(ENDING.split(text)) != 1 or _COORD_UNSAFE.search(text):
+        return False
+    match = _SCOPED_ARTICLE_EXEMPTION.fullmatch(text)
+    if (not match or _DUTY_DENIAL.search(match["trigger"])
+            or "".join(match["article"].split()) != links.labels[section]):
+        return False
+    action = ACTION_TERMS.get(match["action"], match["action"])
+    if not any(
+        (predicate := _AFFIRMATIVE_DUTY.search(segment.strip()))
+        and ACTION_TERMS.get(predicate["action"], predicate["action"]) == action
+        for segment in ENDING.split(links.blocks[source]["text"])
+    ):
+        return False
+    scoped = match["trigger"] + " 해당 " + match["duty"]
+    return independent_condition(scoped, scope, actors, literal_object)
+
+
 def explicit_actors(text, *, question=False):
     unquoted = re.sub(r"""[“”‘’"'「」]""", "", text)
     pattern = _QUESTION_ACTOR if question else _ACTOR
     return {re.sub(r"\s+", "", match["actor"]) for match in pattern.finditer(unquoted)}
+
+
+_COMPANY_ALIAS = re.compile(
+    r'(?P<company>(?:주식회사|유한책임회사|유한회사|합자회사|합명회사)[ \t]+[가-힣A-Za-z0-9]{1,24})'
+    r'\s*\(\s*이하\s*"(?P<alias>[가-힣A-Za-z][가-힣A-Za-z0-9]{0,23}(?:회사|법인))"'
+    r'\s*(?:라|라고)\s*한다\s*\)[.。]?'
+)
+
+
+def defined_actor_equivalents(actors, blocks):
+    if not actors or blocks is None:
+        return actors
+    definitions = {}
+    for block in blocks:
+        if match := _COMPANY_ALIAS.fullmatch(block["text"].strip()):
+            company = re.sub(r"\s+", "", match["company"])
+            definitions.setdefault(match["alias"], set()).add(company)
+    companies = actors | set().union(*(definitions.get(actor, set()) for actor in actors))
+    related = {alias for alias, names in definitions.items() if alias in actors or names & companies}
+    if any(len(definitions[alias]) != 1 or alias in companies - actors for alias in related):
+        return set()
+    return companies | related
 
 
 _DOCUMENT_EVENT = (
@@ -781,7 +839,8 @@ def coordinated_duties(segment, *, allow_single=False):
         noun = found["object"]
         # No relative verb clause or new, unrecognized subject may be inherited.
         if (_UNSPECIFIED_OBJECT.search(noun)
-                or any(re.search(r"[은는이가]$", word) for word in noun.split()[:-1])
+                or ((boundaries or not explicit)
+                    and any(re.search(r"[은는이가]$", word) for word in noun.split()[:-1]))
                 or re.search(r"(?<![가-힣])(?:" + _COORD_ACTIONS + r")(?:하|해|한|할|했)", noun)
                 or (found["before"] and found["after"])):
             return None
@@ -824,7 +883,7 @@ def literal_question_object(question, actors):
     words = prefix.split()
     instructions = {"언제", "언제까지", "정확한", "정확히", "구체적인", "알려줘", "알려주세요", "및", "또는", "혹은"}
     if (any(word in instructions for word in words)
-            or any(re.search(r"[의은는이가을를]$", word) for word in words[:-1])):
+            or (not actors and any(re.search(r"[의은는이가을를]$", word) for word in words[:-1]))):
         return None
     words[-1] = re.sub(r"[을를]$", "", words[-1])
     return tuple(words) if words[-1] else None
@@ -874,6 +933,14 @@ def guarded_candidates(question, hits, *, source_blocks=None):
 
 
 def guarded_evidence(question, hits, *, source_blocks=None):
+    # A trailing date lookup request is separate from a contractual check.
+    tail, quoted = list(_quotation_parts(question))[-1]
+    lookup = re.search(r"(?P<field>[가-힣A-Za-z0-9]+)\s+확인(?:해(?:\s*주세요|\s*줘)?)?[.!?\s]*$", tail)
+    if lookup and not quoted:
+        field = PARTICLE.sub("", lookup["field"])
+        if (_TIME_QUESTION.fullmatch(field) or _DEADLINE_COMPOUND.fullmatch(field)
+                or _ATTACHED_DEADLINE_COMPOUND.fullmatch(field)):
+            question = question[:len(question) - len(tail) + lookup.end("field")]
     needs_calendar_date = bool(_CALENDAR_REQUEST.search(question))
     temporal = temporal_question(question)
     words = {word for token in re.findall(r"[A-Za-z0-9가-힣]{2,}", question.casefold())
@@ -893,6 +960,10 @@ def guarded_evidence(question, hits, *, source_blocks=None):
     if scope and not scope[0]:
         return [], []
     literal_object = literal_question_object(question, actors) if temporal else None
+    equivalent = defined_actor_equivalents(actors, source_blocks)
+    if actors and not equivalent:
+        return [], []
+    actors = equivalent
     offers = []
     links = None
     retrieved_ids = {block["id"] for block in hits}
@@ -958,9 +1029,13 @@ def guarded_evidence(question, hits, *, source_blocks=None):
         units = []
         for segment in segments:
             parsed = coordinated_duties(segment, allow_single=bool(literal_object)) if temporal else None
+            predicate = _AFFIRMATIVE_DUTY.search(segment.strip()) if temporal and scope[1] in _REVIEW_ACTIONS else None
+            explicit_review = not temporal or scope[1] not in _REVIEW_ACTIONS or (
+                predicate is not None and predicate["action"] == scope[1])
             if temporal and literal_object and (not parsed or len(parsed) == 1):
                 subjects = explicit_actors(segment)
-                if (len(subjects) <= 1 and (not actors or actors == subjects)
+                if (len(subjects) <= 1 and (not actors or bool(actors & subjects))
+                        and explicit_review
                         and not (_CONDITIONAL_BRANCH.search(segment) or NON_DUTY.search(segment))
                         and scope[1] in content_words(segment)
                         and literal_object_in_segment(segment, literal_object)):
@@ -977,17 +1052,18 @@ def guarded_evidence(question, hits, *, source_blocks=None):
                     and len(actors) == 1
                     and (literal_object or len(scope[0] & _DUTY_ACTIONS) == 1)
                     and not _COORD_UNSAFE.search(question)):
-                units.extend((clause["text"], clause, None) for clause in parsed
+                units.extend((clause["text"], clause, None, True) for clause in parsed
                              if _matches_coordinate(clause, scope, actors, literal_object))
             else:
-                units.append((segment, None, parsed))
-        for segment, coordinate, parsed in units:
+                units.append((segment, None, parsed, explicit_review))
+        for segment, coordinate, parsed, explicit_review in units:
             if temporal and _CONDITIONAL_BRANCH.search(segment):
                 continue
             subjects = {coordinate["actor"]} if coordinate else explicit_actors(segment) if temporal else set()
             if ((not temporal and not any(word in segment.casefold() for word in words))
+                    or not explicit_review
                     or (scope and not coordinate and not matches_duty(segment, scope))
-                    or (temporal and (len(subjects) > 1 or (actors and actors != subjects)))
+                    or (temporal and (len(subjects) > 1 or (actors and not actors & subjects)))
                     or (temporal and (NON_DUTY.search(segment)
                                       or not (DUTY.search(segment) or _AFFIRMATIVE_DUTY.search(segment))))):
                 continue
@@ -1009,12 +1085,18 @@ def guarded_evidence(question, hits, *, source_blocks=None):
                               if identifier != block["id"]]
                     return [], [block, *review[:3]]
                 # UI suggestion limits must not hide a later relevant exception from this guard.
-                conditions = [links.blocks[item["id"]] for item in links.candidates(references, limit=None)
-                              if (item["kind"] == "reference"
-                                  or matches_duty(links.blocks[item["id"]]["text"], scope)
-                                  or (item["kind"] == "adjacent"
-                                      and links.positions[item["id"]] > links.positions[block["id"]]
-                                      and not independent_condition(links.blocks[item["id"]]["text"], scope, actors, literal_object)))]
+                conditions = []
+                for item in links.candidates(references, limit=None):
+                    related = links.blocks[item["id"]]
+                    text = related["text"]
+                    if item["kind"] == "reference":
+                        if not independent_article_exemption(links, block["id"], related, scope, actors, literal_object):
+                            conditions.append(related)
+                    elif (len(ENDING.split(text.strip())) != 1
+                          or not independent_condition(text, scope, actors, literal_object)):
+                        if (matches_duty(text, scope) or (item["kind"] == "adjacent"
+                                and links.positions[item["id"]] > links.positions[block["id"]])):
+                            conditions.append(related)
                 if conditions:
                     return [], [block, *conditions[:3]]
             for offer in quotes:
