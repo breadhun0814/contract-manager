@@ -338,6 +338,12 @@ try {
        question:'구매자의 보증금 금액과 납부기한은?',expected:'구매자의 보증금은 84,000원이며 구매자는 2289-04-17까지 보증금을 납부한다.',verified:true},
       {name:'기한만 있는 복합 질문 보류',source:'구매자는 2289-04-17까지 보증금을 납부한다.',
        question:'구매자의 보증금 금액과 납부기한은?',joint:true,verified:false,ids:[1]},
+      {name:'명시된 합계',source:'구매자의 대금과 보증금의 합계는 165,000원이다.',
+       question:'구매자의 대금과 보증금의 합계는 얼마인가요?',expected:'구매자의 대금과 보증금의 합계는 165,000원이다.',verified:true},
+      {name:'명시되지 않은 합계 보류',source:'구매자의 대금은 120,000원이며 보증금은 45,000원이다.',
+       question:'구매자의 대금과 보증금의 합계는 얼마인가요?',missing:true,verified:false,ids:[1]},
+      {name:'기본 금액을 반환액으로 사용하지 않음',source:ownedMoney,
+       question:'구매자의 보증금 반환금액은 얼마인가요?',missing:true,verified:false,ids:[1]},
     ]) {
       await page.getByRole('button',{name:'← 계약 목록'}).click();
       await page.getByLabel('계약명',{exact:true}).fill('합성 금액 '+scenario.name);
@@ -355,6 +361,7 @@ try {
       assert.deepEqual(body.refs.map(ref=>ref.id),scenario.ids||(scenario.verified?[1]:[1,2]));
       if(scenario.verified) assert.equal(body.answer,scenario.expected||ownedMoney);
       else if(scenario.joint) assert.match(body.answer,/금액·기한·조건·예외/);
+      else if(scenario.missing) assert.match(body.answer,/원문.*검토/);
       else {
         assert.match(body.answer,/금액·조건·예외/);
         assert.doesNotMatch(body.answer,/기한/);
