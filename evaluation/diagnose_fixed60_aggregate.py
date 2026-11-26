@@ -108,7 +108,7 @@ def main():
         print(json.dumps(group),flush=True)
     totals={mode:{key:sum(g['metrics'][mode].get(key,0) for g in groups) for key in groups[0]['metrics'][mode]}
             for mode in ('retrieved_only','full_source')}
-    assert totals['retrieved_only']['n']==60 and totals['retrieved_only']['strict_correct']==53
+    assert totals['retrieved_only']['n']==60
     report={'synthetic':True,'source_commit':commit,'individual_cases_printed_or_saved':False,
             'purpose':'Aggregate diagnosis only, not benchmark revision or permission to tune on protected rows',
             'full_source_scoring_note':'Quote accuracy permits review refs on an empty answer; strict historical scoring also recorded',

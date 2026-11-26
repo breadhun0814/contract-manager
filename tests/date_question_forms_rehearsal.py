@@ -52,7 +52,8 @@ def main():
                 question = {"text": "구매자의 보고서는 언제인가요?"}
 
                 def query(version, correction, expected):
-                    for text in ("구매자의 보고서는 언제인가요?", "구매자의 보고서제출기한은?", "구매자의 보고서를 제출하는 날은?"):
+                    for text in ("구매자의 보고서는 언제인가요?", "구매자의 보고서제출기한은?", "구매자의 보고서를 제출하는 날은?",
+                                 "구매자의 보고서를 언제 제출해야해요?", "구매자의 보고서제출해야할기한은?"):
                         response = client.post(f"/api/versions/{version}/ask", json={"text": text})
                         response.raise_for_status()
                         result = response.json()

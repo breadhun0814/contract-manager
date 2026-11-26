@@ -372,6 +372,8 @@ try {
       {name:'붙임 대상과 기한 질문',source:'구매자는 2297-03-17까지 보고서를 제출한다.',question:'구매자의 보고서제출기한은?',expected:'2297-03-17까지',verified:true},
       {name:'날 질문의 다른 당사자 인용 보류',source:'공급자는 2297-03-17까지 보고서를 제출한다.',question:'구매자의 보고서를 제출하는 날은?',verified:false,ids:[1],missing:true},
       {name:'날 질문의 조건 원문 검토',source:'구매자는 검사가 완료된 경우 2297-03-17까지 보고서를 제출한다.',question:'구매자의 보고서를 제출하는 날은?',verified:false,ids:[1],date:true},
+      {name:'의무 질문 활용형',source:'구매자는 2297-03-17까지 보고서를 제출한다.',question:'구매자의 보고서를 언제 제출해야해요?',expected:'2297-03-17까지',verified:true},
+      {name:'의무 질문에서 권리를 의무로 인용하지 않음',source:'구매자는 2297-03-17까지 보고서를 제출할 수 있다.',question:'구매자의 보고서제출해야할기한은?',verified:false,ids:[1],missing:true},
     ]) {
       await page.getByRole('button',{name:'← 계약 목록'}).click();
       await page.getByLabel('계약명',{exact:true}).fill('합성 금액 '+scenario.name);
