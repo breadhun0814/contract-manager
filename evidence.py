@@ -284,8 +284,10 @@ _MONEY_REFERENT = re.compile(r"(?<![A-Za-z0-9가-힣])(?:" + _MONEY_TARGET_FIELD
 _MONEY_SUM_REQUEST = re.compile(r"더하면|더한|합산하면|합산한|합한")
 _MONEY_DIFFERENCE_REQUEST = re.compile(r"빼면|뺀|차감하면|차감한")
 _MONEY_AMBIGUOUS_EXCLUSION = re.compile(r"제외한|제외하고|제외하면")
-_MONEY_ANCHOR = re.compile(_MONEY_FIELDS + "|" + _MONEY_KIND_RAW + r"|금액|액수|가격|비용|요금|몇\s*(?:원|달러|유로)")
-_MONEY_HOW_MUCH = re.compile(r"얼마(?:인가요|인가|인지|입니까|예요|야|죠|가|를)?(?![가-힣])|얼만(?:가요|가|지)(?![가-힣])|몇\s*(?:원|달러|유로)")
+_MONEY_UNIT_NAMES = r"원화|원|달러|유로|엔|위안|파운드|KRW|USD|EUR|JPY|CNY|GBP|퍼센트|%"
+_MONEY_ANCHOR = re.compile(_MONEY_FIELDS + "|" + _MONEY_KIND_RAW + r"|금액|액수|가격|비용|요금|몇\s*(?:" + _MONEY_UNIT_NAMES + r")", re.I)
+_MONEY_HOW_MUCH = re.compile(r"얼마(?:인가요|인가|인지|입니까|예요|야|죠|가|를)?(?![가-힣])|얼만(?:가요|가|지)(?![가-힣])|몇\s*(?:" + _MONEY_UNIT_NAMES + r")", re.I)
+_MONEY_UNIT_REQUEST = re.compile(r"몇\s*(?P<few>" + _MONEY_UNIT_NAMES + r")|(?<![가-힣A-Za-z])(?P<converted>" + _MONEY_UNIT_NAMES + r")(?:으로|로)(?![가-힣])", re.I)
 _MONEY_FIELD_QUESTION = re.compile(r"(?:금액|총액|액수|합계|차액)(?:은|는|이|가)(?=\s|[?？]|$)|(?:금액|총액|액수|합계|차액)[을를]\s*(?:알려|말해|확인)")
 _MONEY_VALUE_REQUEST = re.compile(r"(?:" + _MONEY_PROPERTY + r")(?:은|는|이|가|을|를|만)?\s*(?:좀\s*)?(?:정확히\s*)?"
                                   r"(?:알려|말해|확인|보여|찾아)|(?:" + _MONEY_PROPERTY + r")(?:은|는|이|가)?[?？]?\s*$")
@@ -385,6 +387,31 @@ def money_owners(text, before):
 def _money_value_key(text, base=""):
     value = "".join(text.split()).casefold().replace(",", "").replace("−", "-")
     return "".join(base.split()).casefold(), value.removeprefix("금")
+
+
+def money_unit(text):
+    """Identify a stated unit without exchange, tax, or numeric conversion.
+
+    A bare dollar sign or '달러' does not establish USD. A generic dollar
+    question may quote explicit USD; an explicit USD question needs USD.
+    """
+    value = text.casefold().strip()
+    for code, aliases in (("krw", ("krw", "원", "원화", "₩", "￦")),
+                          ("usd", ("usd",)), ("dollar", ("달러", "$")),
+                          ("eur", ("eur", "유로", "€")), ("jpy", ("jpy", "엔")),
+                          ("cny", ("cny", "위안")), ("gbp", ("gbp", "파운드")),
+                          ("ratio", ("퍼센트", "%"))):
+        if any(value == alias or value.startswith(alias) or value.endswith(alias) for alias in aliases):
+            return code
+    return None
+
+
+def matching_money_unit(quote, requested, required, owners):
+    if not requested:
+        return True
+    claims = [claim for claim in money_claims(quote)
+              if (not required or claim.field in required) and (not owners or claim.owners == owners)]
+    return bool(claims) and all(money_unit(claim.value[1]) in requested for claim in claims)
 
 
 def money_claims(quote):
@@ -554,6 +581,11 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
                     if not _MONEY_CONTRAST.match(question[match.end():])]
     answer_fields = {money_field_key(match.group()) for match in kind_matches}
     unquoted = " ".join(part for part, quoted in _quotation_parts(question) if not quoted)
+    requested_units = {money_unit(match["few"] or match["converted"]) for match in _MONEY_UNIT_REQUEST.finditer(unquoted)}
+    if len(requested_units) > 1:
+        return [], []
+    if "dollar" in requested_units:
+        requested_units.add("usd")
     if not answer_fields:
         if _MONEY_AMBIGUOUS_EXCLUSION.search(unquoted):
             return [], []
@@ -619,11 +651,14 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
             for claim in complete_claims:
                 if (not required or claim.field in required) and (not owners or claim.owners == owners):
                     facts.setdefault(claim.field, {}).setdefault(claim.value, block)
-            if not amount_evidence(segment, entities, owners, answer_fields=answer_fields):
+            if (not amount_evidence(segment, entities, owners, answer_fields=answer_fields)
+                    or not matching_money_unit(segment, requested_units, required, owners)):
                 continue
             if (block["id"] in retrieved or supplement) and any(word in segment.casefold() for word in words):
                 quote = segment.strip()[:350]
-                if amount_evidence(quote, entities, owners, answer_fields=answer_fields) and complete_money_quote(quote, segment):
+                if (amount_evidence(quote, entities, owners, answer_fields=answer_fields)
+                        and matching_money_unit(quote, requested_units, required, owners)
+                        and complete_money_quote(quote, segment)):
                     offers.append({"id": block["id"], "quote": quote, "context": segment[:380]})
     blocking.extend(money_reference_reviews(hits, source_blocks, offers, required, owners))
     if not required and len(facts) > 1:
