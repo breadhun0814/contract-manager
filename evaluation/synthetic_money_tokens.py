@@ -33,7 +33,7 @@ def cases(suite):
         for index, value in enumerate(invalid):
             add(f"invalid_{index}", prefix + value + "이다.")
         for value in ("₩" + "7" * 20, "USD " + "8" * 20):
-            padding = ("대조기록 " * 90)[:348 - len(prefix)]
+            padding = ("대조기록 " * 90)[:347 - len(prefix)] + " "
             source = padding + prefix + value + "이다."
             add("clipped_" + value[:1], source)
     return rows
