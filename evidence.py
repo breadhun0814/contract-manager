@@ -1,6 +1,7 @@
 """Pick an answer from bounded, verbatim source candidates."""
 import json
 import re
+from dataclasses import dataclass
 from datetime import date
 from string import ascii_uppercase
 
@@ -262,7 +263,7 @@ def temporal_question(question):
 _MONEY_FIELDS = "대금|보증금|계약금|수리비|위약금|임대료|수수료|사용료|연체료|납부액|청구액|지급액"
 _MONEY_ENTITY = re.compile(
     r"(?<![A-Za-z0-9가-힣])(?:" + _MONEY_FIELDS + r")"
-    r"(?=$|[\s,.!?;:()\"'“”‘’]|(?:으로|은|는|이|가|을|를|의|에|와|과)(?![가-힣]))"
+    r"(?=$|[\s,.!?;:()\"'“”‘’「」『』]|(?:으로|로|은|는|이|가|을|를|의|에|와|과)(?![가-힣]))"
 )
 _MONEY_ANCHOR = re.compile(_MONEY_FIELDS + r"|금액|총액|액수|가격|비용|요금|몇\s*(?:원|달러|유로)")
 _MONEY_HOW_MUCH = re.compile(r"얼마(?:인가요|인가|인지|입니까|예요|야|죠|가|를)?(?![가-힣])|몇\s*(?:원|달러|유로)")
@@ -282,10 +283,66 @@ _KOREAN_MONEY_FIELD = re.compile(
 )
 _MONEY_LABEL = re.compile(
     r"(?<![A-Za-z0-9가-힣])(?P<label>" + _MONEY_FIELDS
-    + r"|금액|총액|액수)(?:(?:은|는|이|가|을|를|:)\s*|\s+)"
+    + r"|금액|총액|액수)[\"'”’」』]?(?:(?:으로|로|은|는|이|가|을|를|:)\s*|\s+)"
 )
 _MONEY_FORMULA_BASE = re.compile(r"[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,2}의\s*")
 _KOREAN_MONEY_VALUE = re.compile(_MONEY_KOREAN + r"\s*원" + _MONEY_AFTER)
+_MONEY_OWNER = re.compile(_ACTOR_NAME + r"(?P<role>은|는|이|가|의|와|과)(?![가-힣])")
+_MONEY_REVERSE = re.compile(
+    r"(?P<value>" + _MONEY_VALUE.pattern + r"|" + _KOREAN_MONEY_VALUE.pattern + r")"
+    r"(?:을|를|의)\s+(?P<label>" + _MONEY_FIELDS + r")(?:으로|로|[은는이가])(?=\s|$)", re.I
+)
+_MONEY_CLAUSE_BREAK = re.compile(r"(?<!\d)[,;](?!\d)|(?:이며|이고|하며|하고)(?=\s)")
+_MONEY_UNCERTAIN = re.compile(r"미정|추후\s*(?:협의|정)|별도(?:로)?\s*(?:협의|정)")
+
+
+@dataclass(frozen=True)
+class _MoneyClaim:
+    field: str
+    value: tuple[str, str]
+    start: int
+    end: int
+    owners: frozenset[str]
+
+
+def money_owners(text, before):
+    """Resolve only explicit possessive/subject names preceding a monetary claim."""
+    prefix = re.sub(r"[“”‘’\"'「」『』]", "", text[:before])
+    names = list(_MONEY_OWNER.finditer(prefix))
+    if not names or names[-1]["role"] in {"와", "과"}:
+        return frozenset()
+    last = names[-1]
+    owners = {re.sub(r"\s+", "", last["actor"])}
+    for previous in reversed(names[:-1]):
+        if previous["role"] not in {"와", "과"} or prefix[previous.end():last.start()].strip():
+            break
+        owners.add(re.sub(r"\s+", "", previous["actor"]))
+        last = previous
+    return frozenset(owners)
+
+
+def _money_value_key(text, base=""):
+    value = "".join(text.split()).casefold().replace(",", "").replace("−", "-")
+    return "".join(base.split()).casefold(), value.removeprefix("금")
+
+
+def money_claims(quote):
+    """Keep field/value/explicit-owner bindings, including unambiguous reverse payments."""
+    claims = []
+    for label in _MONEY_LABEL.finditer(quote):
+        offset = label.end()
+        base_text = ""
+        if base := _MONEY_FORMULA_BASE.match(quote[offset:]):
+            base_text = base.group()
+            offset += base.end()
+        value = _MONEY_VALUE.match(quote, offset) or _KOREAN_MONEY_VALUE.match(quote, offset)
+        if value and (not base_text or re.search(r"%|퍼센트", value.group())):
+            claims.append(_MoneyClaim(label["label"], _money_value_key(value.group(), base_text),
+                                      label.start(), value.end(), money_owners(quote, label.start())))
+    for match in _MONEY_REVERSE.finditer(quote):
+        claims.append(_MoneyClaim(match["label"], _money_value_key(match["value"]), match.start(), match.end(),
+                                  money_owners(quote, match.start())))
+    return claims
 
 
 def amount_question(question):
@@ -300,71 +357,48 @@ def amount_question(question):
 
 
 def amount_assignments(quote):
-    assignments = []
-    for label in _MONEY_LABEL.finditer(quote):
-        tail = quote[label.end():]
-        base_text = ""
-        if base := _MONEY_FORMULA_BASE.match(tail):
-            base_text = "".join(base.group().split()).casefold()
-            tail = tail[base.end():]
-        value = _MONEY_VALUE.match(tail) or _KOREAN_MONEY_VALUE.match(tail)
-        if value:
-            text = "".join(value.group().split()).casefold().replace(",", "").replace("−", "-")
-            # Textual formatting only: no currency conversion or Korean-unit arithmetic.
-            assignments.append((label["label"], (base_text, text.removeprefix("금"))))
-    return assignments
+    return [(claim.field, claim.value) for claim in money_claims(quote)]
 
 
-def amount_evidence(quote, entities):
+def amount_evidence(quote, entities, owners=frozenset()):
     """Require a value in the actual offered quote; do not compute or rewrite it."""
-    values = list(_MONEY_VALUE.finditer(quote))
-    korean_field = _KOREAN_MONEY_FIELD.search(quote)
-    if not (values or korean_field):
-        return False
-    source_entities = {match.group() for match in _MONEY_ENTITY.finditer(quote)}
-    if entities and not entities.issubset(source_entities):
-        return False
-    assigned = {label for label, _ in amount_assignments(quote)}
-    specific = assigned - {"금액", "총액", "액수"}
-    if entities and specific and entities.isdisjoint(specific):
-        return False
-    if len(entities) > 1 and not entities.issubset(specific):
-        return False
-    # A progress percentage does not establish a monetary value. Retain a rate
-    # only when the text explicitly defines it as the requested amount/formula.
-    has_currency = korean_field or any(not re.search(r"%|퍼센트", match.group()) for match in values)
-    return bool(has_currency or (assigned and (not entities or entities & assigned
-                                              or (not source_entities and not specific))))
+    assigned = {claim.field for claim in money_claims(quote) if not owners or claim.owners == owners}
+    return entities.issubset(assigned) if entities else bool(assigned)
 
 
 def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
     """Keep money quotes bounded and check same-version contradictions before selection."""
     entities = {match.group() for match in _MONEY_ENTITY.finditer(question)}
+    first_field = _MONEY_ENTITY.search(question)
+    owners = money_owners(question, first_field.start()) if first_field else frozenset(explicit_actors(question, question=True))
+    if len(owners) > 1:
+        return [], []
     retrieved = {block["id"] for block in hits}
     blocks = [*hits, *(block for block in (source_blocks or []) if block["id"] not in retrieved)]
     facts, offers, blocking = {}, [], []
     for block in blocks:
         for segment in ENDING.split(block["text"]):
-            named = {match.group() for match in _MONEY_ENTITY.finditer(segment)}
-            related = bool(entities & named) if entities else bool(_MONEY_ANCHOR.search(segment))
-            if related and (_CONDITIONAL_BRANCH.search(segment) or _DUTY_DENIAL.search(segment)
-                            or NON_DUTY.search(segment)):
-                blocking.append(block)
+            begins = [0, *(match.end() for match in _MONEY_CLAUSE_BREAK.finditer(segment))]
+            ends = [*(match.start() for match in _MONEY_CLAUSE_BREAK.finditer(segment)), len(segment)]
+            unsafe = False
+            for begin, end in zip(begins, ends, strict=True):
+                clause = segment[begin:end]
+                mentions = [match for match in _MONEY_ENTITY.finditer(segment, begin, end)
+                            if not entities or match.group() in entities]
+                related = any(not owners or not (found := money_owners(segment, match.start())) or owners & found
+                              for match in mentions)
+                if related and (_CONDITIONAL_BRANCH.search(clause) or _DUTY_DENIAL.search(clause)
+                                or NON_DUTY.search(clause) or _MONEY_UNCERTAIN.search(clause)):
+                    blocking.append(block)
+                    unsafe = True
+            if unsafe or not amount_evidence(segment, entities, owners):
                 continue
-            if not amount_evidence(segment, entities):
-                continue
-            assignments = [(field, value) for field, value in amount_assignments(segment)
-                           if not entities or field in entities]
-            if not assignments:
-                # An unfamiliar expression cannot be equated to another price by
-                # matching a partial numeral from inside a compound Korean amount.
-                assignments = [(field, ("unresolved", " ".join(segment.split())))
-                               for field in (entities or named or {"금액"})]
-            for field, value in assignments:
-                facts.setdefault(field, {}).setdefault(value, block)
+            for claim in money_claims(segment):
+                if (not entities or claim.field in entities) and (not owners or claim.owners == owners):
+                    facts.setdefault(claim.field, {}).setdefault(claim.value, block)
             if block["id"] in retrieved and any(word in segment.casefold() for word in words):
                 offers.extend(offer for offer in candidates(question, [{**block, "text": segment}])
-                              if amount_evidence(offer["quote"], entities))
+                              if amount_evidence(offer["quote"], entities, owners))
     conflicts = [block for values in facts.values() if len(values) > 1 for block in values.values()]
     if blocking or conflicts:
         included = {offer["id"] for offer in offers}

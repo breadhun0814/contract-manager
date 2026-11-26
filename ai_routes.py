@@ -572,7 +572,11 @@ def register_ai(app, engine, version_for, checked, change):
             if quote:
                 return {"answer": quote, "refs": refs, "verified_answer": True}
             if hasattr(model, "choose") and refs:
-                return {"answer": "기한을 확정할 수 없습니다. 관련 원문의 기한·조건·예외를 함께 확인하세요.",
+                from evidence import amount_question
+                message = ("금액을 확정할 수 없습니다. 관련 원문의 금액·조건·예외를 함께 확인하세요."
+                           if amount_question(data.text) else
+                           "기한을 확정할 수 없습니다. 관련 원문의 기한·조건·예외를 함께 확인하세요.")
+                return {"answer": message,
                         "refs": refs, "verified_answer": False}
             return {"answer": "답변으로 제시할 인용을 확인하지 못했습니다. 검색 원문을 검토하세요.",
                     "refs": hits, "verified_answer": False}
