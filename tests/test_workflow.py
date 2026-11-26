@@ -596,6 +596,41 @@ class WorkflowTests(unittest.TestCase):
                 original = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
             self.assertEqual(original[0]["text"], raw)
 
+    def test_money_target_qualifiers_and_contrast_keep_latest_ocr_and_version_scope(self):
+        class FirstOfferModel(SimulatedModel):
+            def choose(self, prompt, labels):
+                return "B"
+        base = "구매자의 보증금은 18,000원이다."
+        qualified = "구매자의 추가 보증금은 29,000원이다."
+        version = self.upload_version("qualified-money.txt", (base + "\n" + qualified).encode())
+        old = self.upload_version("plain-money.txt", base.encode())
+        with transaction(self.engine) as connection:
+            blocks = connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()
+            blocks[1].update(source="ocr", engine="synthetic-money-target", page=1)
+            connection.execute(versions.update().where(versions.c.id == version).values(blocks=blocks, state="parsed_ocr"))
+        query = {"text": "구매자의 수리비 말고 추가 보증금은 얼마인가요?"}
+        model = FirstOfferModel()
+        with (patch("ai_routes.provider", return_value=model) as factory,
+              patch("ai_routes.settings", return_value={"provider": "local", "ready": True, "external": False}),
+              patch("ai_routes.search", side_effect=lambda *args: args[3][:1])):
+            self.assertEqual(self.post(f"/versions/{version}/ask", query, self.other).status_code, 404)
+            factory.assert_not_called()
+            first = self.post(f"/versions/{version}/ask", query).json()
+            self.assertEqual((first["verified_answer"], first["answer"], first["refs"][0]["id"]), (True, qualified, 2))
+            self.assertFalse(self.post(f"/versions/{old}/ask", query).json()["verified_answer"])
+            path = f"/versions/{version}/ocr/2/corrections"
+            self.post(path, {"text": qualified.replace("추가", "기존"), "reason": "합성 금액 수식어 대조"}).raise_for_status()
+            with patch.object(model, "choose", wraps=model.choose) as choose:
+                self.assertFalse(self.post(f"/versions/{version}/ask", query).json()["verified_answer"])
+                choose.assert_not_called()
+            latest = qualified.replace("추가 보증금", "추가보증금").replace("29,000", "−39,000")
+            self.post(path, {"text": latest, "previous_id": 1, "reason": "합성 최신 추가 금액"}).raise_for_status()
+            result = self.post(f"/versions/{version}/ask", query).json()
+            self.assertEqual((result["answer"], result["refs"][0]["correction_id"]), (latest, 2))
+            self.assertFalse(self.post(f"/versions/{old}/ask", query).json()["verified_answer"])
+            with self.engine.connect() as connection:
+                self.assertEqual(connection.execute(select(versions.c.blocks).where(versions.c.id == version)).scalar_one()[1]["text"], qualified)
+
     def test_money_token_validation_applies_to_latest_ocr_without_changing_original(self):
         class FirstOfferModel(SimulatedModel):
             def choose(self, prompt, labels):

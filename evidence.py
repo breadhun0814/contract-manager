@@ -261,9 +261,11 @@ def temporal_question(question):
 
 
 _MONEY_FIELDS = "대금|보증금|계약금|수리비|위약금|임대료|수수료|사용료|연체료|납부액|청구액|지급액"
+_MONEY_QUALIFIERS = "추가|잔여|기존|최종|기본|조정|반환|환급|정산|선납|미납|예상|잠정|확정|초기|현재|전체|일부|해외|국내"
+_MONEY_TARGET_FIELD = r"(?:(?:" + _MONEY_QUALIFIERS + r")\s*){0,2}(?:" + _MONEY_FIELDS + r")"
 _MONEY_ENTITY = re.compile(
-    r"(?<![A-Za-z0-9가-힣])(?:" + _MONEY_FIELDS + r")"
-    r"(?=$|[\s,.!?;:()\"'“”‘’「」『』]|(?:으로|로|은|는|이|가|을|를|의|에|와|과)(?![가-힣]))"
+    r"(?<![A-Za-z0-9가-힣])" + _MONEY_TARGET_FIELD
+    + r"(?=$|[\s,.!?;:()\"'“”‘’「」『』]|(?:으로|로|은|는|이|가|을|를|의|에|와|과)(?![가-힣]))"
 )
 _MONEY_ANCHOR = re.compile(_MONEY_FIELDS + r"|금액|총액|액수|가격|비용|요금|몇\s*(?:원|달러|유로)")
 _MONEY_HOW_MUCH = re.compile(r"얼마(?:인가요|인가|인지|입니까|예요|야|죠|가|를)?(?![가-힣])|몇\s*(?:원|달러|유로)")
@@ -288,7 +290,7 @@ _KOREAN_MONEY_FIELD = re.compile(
     + _MONEY_KOREAN + r"\s*원" + _MONEY_AFTER
 )
 _MONEY_LABEL = re.compile(
-    r"(?<![A-Za-z0-9가-힣])(?P<label>" + _MONEY_FIELDS
+    r"(?<![A-Za-z0-9가-힣])(?P<label>" + _MONEY_TARGET_FIELD
     + r"|금액|총액|액수)[\"'”’」』]?(?:(?:으로|로|은|는|이|가|을|를|:)\s*|\s+)"
 )
 _MONEY_FORMULA_BASE = re.compile(r"[가-힣A-Za-z0-9]+(?:\s+[가-힣A-Za-z0-9]+){0,2}의\s*")
@@ -296,10 +298,33 @@ _KOREAN_MONEY_VALUE = re.compile(_MONEY_KOREAN + r"\s*원" + _MONEY_AFTER)
 _MONEY_OWNER = re.compile(_ACTOR_NAME + r"(?P<role>은|는|이|가|의|와|과)(?![가-힣])")
 _MONEY_REVERSE = re.compile(
     r"(?P<value>" + _MONEY_VALUE.pattern + r"|" + _KOREAN_MONEY_VALUE.pattern + r")"
-    r"(?:을|를|의)\s+(?P<label>" + _MONEY_FIELDS + r")(?:으로|로|[은는이가])(?=\s|$)", re.I
+    r"(?:을|를|의)\s+(?P<label>" + _MONEY_TARGET_FIELD + r")(?:으로|로|[은는이가])(?=\s|$)", re.I
 )
 _MONEY_CLAUSE_BREAK = re.compile(r"(?<!\d)[,;](?!\d)|(?:이며|이고|하며|하고)(?=\s)")
 _MONEY_UNCERTAIN = re.compile(r"미정|추후\s*(?:협의|정)|별도(?:로)?\s*(?:협의|정)")
+_MONEY_CONTRAST = re.compile(r"[\"'”’」』]?(?:은|는|이|가|을|를)?\s*(?:말고|아닌|아니라)(?=\s|[,;.!?]|$)")
+
+
+def money_field_key(text):
+    return "".join(text.split())
+
+
+def money_base_field(field):
+    return next((base for base in _MONEY_FIELDS.split("|") if field.endswith(base)), field)
+
+
+def money_question_targets(question):
+    return [(match, money_field_key(match.group())) for match in _MONEY_ENTITY.finditer(question)
+            if not _MONEY_CONTRAST.match(question[match.end():])]
+
+
+def related_money_field(field, entities):
+    # An unqualified condition may cover a qualified amount. Explicitly distinct
+    # qualifiers remain separate when both sides name one.
+    return not entities or any(field == target or (money_base_field(field) == money_base_field(target)
+                                                   and (field == money_base_field(field)
+                                                        or target == money_base_field(target)))
+                               for target in entities)
 
 
 @dataclass(frozen=True)
@@ -343,10 +368,10 @@ def money_claims(quote):
             offset += base.end()
         value = _MONEY_VALUE.match(quote, offset) or _KOREAN_MONEY_VALUE.match(quote, offset)
         if value and (not base_text or re.search(r"%|퍼센트", value.group())):
-            claims.append(_MoneyClaim(label["label"], _money_value_key(value.group(), base_text),
+            claims.append(_MoneyClaim(money_field_key(label["label"]), _money_value_key(value.group(), base_text),
                                       label.start(), value.end(), money_owners(quote, label.start())))
     for match in _MONEY_REVERSE.finditer(quote):
-        claims.append(_MoneyClaim(match["label"], _money_value_key(match["value"]), match.start(), match.end(),
+        claims.append(_MoneyClaim(money_field_key(match["label"]), _money_value_key(match["value"]), match.start(), match.end(),
                                   money_owners(quote, match.start())))
     return claims
 
@@ -374,8 +399,11 @@ def amount_evidence(quote, entities, owners=frozenset()):
 
 def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
     """Keep money quotes bounded and check same-version contradictions before selection."""
-    entities = {match.group() for match in _MONEY_ENTITY.finditer(question)}
-    first_field = _MONEY_ENTITY.search(question)
+    targets = money_question_targets(question)
+    entities = {field for _, field in targets}
+    if not entities and re.search(_MONEY_FIELDS, question):
+        return [], []
+    first_field = targets[0][0] if targets else None
     owners = money_owners(question, first_field.start()) if first_field else frozenset(explicit_actors(question, question=True))
     if len(owners) > 1:
         return [], []
@@ -394,16 +422,21 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
             for begin, end in zip(begins, ends, strict=True):
                 clause = segment[begin:end]
                 mentions = [match for match in _MONEY_ENTITY.finditer(segment, begin, end)
-                            if not entities or match.group() in entities]
+                            if related_money_field(money_field_key(match.group()), entities)]
                 related = any(not owners or not (found := money_owners(segment, match.start())) or owners & found
                               for match in mentions)
                 if related and (_CONDITIONAL_BRANCH.search(clause) or _DUTY_DENIAL.search(clause)
                                 or NON_DUTY.search(clause) or _MONEY_UNCERTAIN.search(clause)):
                     blocking.append(block)
                     unsafe = True
-            if unsafe or not amount_evidence(segment, entities, owners):
-                continue
             complete_claims = money_claims(segment)
+            ambiguous_scope = any(claim.field not in entities and any(
+                target == money_base_field(target) and money_base_field(claim.field) == target
+                for target in entities) and (not owners or claim.owners == owners) for claim in complete_claims)
+            if ambiguous_scope:
+                blocking.append(block)
+            if unsafe or ambiguous_scope or not amount_evidence(segment, entities, owners):
+                continue
             for claim in complete_claims:
                 if (not entities or claim.field in entities) and (not owners or claim.owners == owners):
                     facts.setdefault(claim.field, {}).setdefault(claim.value, block)
