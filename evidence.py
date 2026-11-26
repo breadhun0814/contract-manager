@@ -604,17 +604,23 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
         return [], []
     if "dollar" in requested_units:
         requested_units.add("usd")
+    sum_request = bool(_MONEY_SUM_REQUEST.search(unquoted))
+    difference_request = bool(_MONEY_DIFFERENCE_REQUEST.search(unquoted))
+    if (_MONEY_AMBIGUOUS_EXCLUSION.search(unquoted) or (sum_request and difference_request)
+            or (sum_request and any(money_base_field(field) != "합계" for field in answer_fields))
+            or (difference_request and any(money_base_field(field) != "차액" for field in answer_fields))):
+        # A stated raw total/refund is not a stated result after an adjustment.
+        # Keep only the existing, explicit sum/difference outcome names.
+        return [], []
     if not answer_fields:
-        if _MONEY_AMBIGUOUS_EXCLUSION.search(unquoted):
-            return [], []
-        if _MONEY_SUM_REQUEST.search(unquoted):
+        if sum_request:
             answer_fields = {"합계"}
-        elif _MONEY_DIFFERENCE_REQUEST.search(unquoted):
+        elif difference_request:
             answer_fields = {"차액"}
         elif re.search(_MONEY_KIND_RAW, unquoted):
             return [], []
     entities -= answer_fields
-    if (_MONEY_SUM_REQUEST.search(unquoted) or _MONEY_DIFFERENCE_REQUEST.search(unquoted)) and len(entities) < 2:
+    if (sum_request or difference_request) and len(entities) < 2:
         return [], []
     if not entities and not answer_fields and re.search(_MONEY_FIELDS, question):
         return [], []
