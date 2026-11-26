@@ -34,6 +34,12 @@ for suite in ('guard','roles','calendar','parties'):
             counts['requested_actor_in_gold_source_'+str(requested in text)]+=1
             counts['requested_actor_is_recipient_'+str(bool(re.search(re.escape(requested)+r'(?:에게|한테|께)',text)))]+=1
             counts['query_receiving_action_'+str(bool(re.search(r'받는|받을|수령|인수',row['question'])))]+=1
+            counts['query_receiving_action_broad_'+str(bool(re.search(r'받|수신|도착|확보|수령|인수',row['question'])))]+=1
+            counts['requested_actor_in_full_document_'+str(requested in doc)]+=1
+            declaration=any(re.search(re.escape(left)+r'[:：=]'+re.escape(right),doc)
+                            or re.search(re.escape(left)+r'(?:을|를)'+re.escape(right)+r'(?:이라|라)(?:한다|칭한다|부른다)',doc)
+                            for left,right in ((requested,stated),(stated,requested)))
+            counts['explicit_role_declaration_'+str(bool(declaration))]+=1
             apposition=any(re.search(re.escape(left)+r'[（(](?:이하)?'+re.escape(right)+r'[）)]',doc)
                            or re.search(re.escape(left)+r'(?:은|는)'+re.escape(right)+r'이다',doc)
                            for left,right in ((requested,stated),(stated,requested)))
