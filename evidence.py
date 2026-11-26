@@ -6,6 +6,10 @@ from datetime import date
 from string import ascii_uppercase
 
 _TIME_QUESTION = re.compile(r"언제|기한|시한|마감|납기|일자|날짜|시점|시기|기일|며칠|몇\s*(?:일|월|시)|기간|얼마\s*안")
+_NATURAL_DAY_QUESTION = re.compile(
+    r"(?<![가-힣])(?:(?:어느|무슨)\s*날|[가-힣]{1,24}(?:는|할|될|을|한)\s*날)"
+    r"(?:은|는|이|가|을|를|에|까지)?(?![가-힣])"
+)
 _CALENDAR_REQUEST = re.compile(
     r"(?:달력\s*(?:날짜|일자)|(?:실제|확정된|확정)\s*(?:날짜|일자)|"
     r"(?:날짜|일자)로\s*(?:알려|정리|답해)|연\s*월\s*일로)"
@@ -54,7 +58,7 @@ _ACTION_ENDING = re.compile(_ACTION_MODIFIERS + "$")
 _DUTY_ACTIONS = set("제출 지급 반환 반납 납부 발송 송부 통지 보관 보존 납품 보고 등록 수거 출고 교부 발급 전송 전달 설치 수리 철거 인도 상환 갱신 해지".split())
 ACTION_TERMS = {"반납": "반환", "송부": "발송"}
 _DEADLINE_NOUN = (r"(?P<action>" + "|".join(sorted(_DUTY_ACTIONS))
-                  + r")(?:기한|시한|마감일|마감|일자|날짜|시점|시기|기일|일)")
+                  + r")(?:기한|시한|마감일|마감|일자|날짜|시점|시기|기일|일|(?:하는|할)?날)")
 _DEADLINE_COMPOUND = re.compile(_DEADLINE_NOUN)
 _COMPOUND_TIME_QUESTION = re.compile(
     r"(?<![A-Za-z0-9가-힣])" + _DEADLINE_NOUN
@@ -107,6 +111,7 @@ _DUTY_DENIAL = re.compile(
     r"의무(?:는|가)?\s*없|면제|금지|(?<![가-힣])금(?:한다|함)(?![가-힣])"
 )
 _QUESTION_NOISE = (GENERIC - _DUTY_ACTIONS) | set("정확한 정확히 구체적인 알려줘 알려주세요 알려줄 언제까지인지 언제까지인가요".split())
+_TIME_INTERROGATIVE = re.compile(r"언제(?:까지)?(?:인가요|인가|인지요|인지|입니까|예요|야|죠|일까요|일까|일지|이지|지요|지|니|냐)?")
 
 
 def _quotation_parts(text):
@@ -146,7 +151,9 @@ def content_words(text, *, question=False):
                 last_action = index
     terms = []
     for index, (token, quoted) in enumerate(tokens):
-        if question and index == last_action and (deadline := _DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", token))):
+        if question and not quoted and _TIME_INTERROGATIVE.fullmatch(token):
+            terms.append("언제")
+        elif question and index == last_action and (deadline := _DEADLINE_COMPOUND.fullmatch(PARTICLE.sub("", token))):
             # Expand only the requested final action/date field. Earlier fields can
             # be object names: 반환일자 명부 제출일 must preserve 반환일자.
             terms.extend((deadline["action"], "기한"))
@@ -256,7 +263,7 @@ def _document_date(match, text):
 
 def temporal_question(question):
     return bool(_TIME_QUESTION.search(question) or _CALENDAR_REQUEST.search(question)
-                or any(not quoted and _COMPOUND_TIME_QUESTION.search(part)
+                or any(not quoted and (_COMPOUND_TIME_QUESTION.search(part) or _NATURAL_DAY_QUESTION.search(part))
                        for part, quoted in _quotation_parts(question)))
 
 
