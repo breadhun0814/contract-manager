@@ -1,0 +1,8 @@
+test_courteous_words_inside_literal_names_remain_part_of_the_object (tests.test_query_scope_1540.QueryScopeTests.test_courteous_words_inside_literal_names_remain_part_of_the_object) ... ok
+test_development_requests_and_timed_condition_controls (tests.test_query_scope_1540.QueryScopeTests.test_development_requests_and_timed_condition_controls) ... ok
+test_explicit_references_do_not_become_independent_because_they_have_dates (tests.test_query_scope_1540.QueryScopeTests.test_explicit_references_do_not_become_independent_because_they_have_dates) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.013s
+
+OK

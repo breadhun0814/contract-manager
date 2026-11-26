@@ -1,5 +1,17 @@
 # 다른 컴퓨터에서 이어받기
 
+## 오후3시40분 최신 로컬 작업
+
+앱 `0eb190b1077dcae0b8e3efa8f83a2c4fad48574c`, 브랜치 `codex/question-exception-1540-20261126`의 로컬 작업입니다. GitHub에는 올리지 않았습니다. **고정60건의 실제 로컬 모델 API는54/60·정답 인용24/30·보류6·오인용0으로15시와 같습니다. 요청한 기존 질문 해석2건·조건/예외2건의 해결을 입증하지 못했습니다.** 새 합성 자료의 개선을 그4건의 해결로 표시하지 않습니다.
+
+새 합성 두 단계의 개발/확인은 각각48/48·16/16, 마지막 앱의 보호된 확인은568/568입니다. 빌드·실제 OCR 활성 SQLite326/328(PG 전용2건 제외)·PostgreSQL328/328·자동 Chrome44개 흐름·합성 복원·새 표현의 보정/버전/권한72질의를 확인했습니다. 합성 결과는 독립 기업 정확도가 아닙니다.
+
+[최신 직접 실행과 남은 문제](evaluation/QUERY_SCOPE_ACCURACY_1540_20261126.md) · [최신 해시·집계](evaluation/query-scope-1540-20261126.json)
+
+소스 일치는 `evaluation/verify_handoff.py --manifest evaluation/handoff-1540-20261126.json`으로 확인합니다. 목록의 checkpoint_commit과 앱 커밋을 구분합니다. 아래15시 검증과 이전 전달 묶음은 역사 기록이며 최신 앱 검사로 세지 않습니다.
+
+## 15시 인계 설명과 공통 설치 절차
+
 2026-11-26 금액 답변의 근거 대조를 로컬에서 보완했습니다. **이번 후속 코드는 미업로드이며 사용자가 다시 요청할 때만 GitHub에 올립니다.** 확인한 원격 `main`은 `ce4b0d822fd4609531cb42ad644b263d7035479c`입니다. 다른 컴퓨터에서 main만 복제하면11월25일 게시본을 받으며 아래 새 로컬 변경은 포함되지 않습니다. 설치·모델·복원 절차는 양쪽에 공통입니다.
 
 - 저장소: https://github.com/breadhun0814/contract-manager
@@ -154,7 +166,7 @@ $env:AI_EXTRACTION_MODE = 'spans'
 
 기본 데모만 설치했으면 `$ContractPython = '.\.venv\Scripts\python.exe'`를 선언하고 그 Python으로 `--check-ocr` 없이 실행합니다. 이때 모델 미설정·OCR 미실행 경고는 실제 모델·OCR 검사 성공을 뜻하지 않습니다. WAL·저널이 남아 진단을 보류하면 앱 종료 상태와 DB 경로를 확인합니다. 이전 진단 출력은 덮어쓰지 않으므로 새 이름을 사용합니다.
 
-받은 소스의 일치는 `.\.venv\Scripts\python.exe evaluation/verify_handoff.py --manifest evaluation/handoff-20261126.json --output runs/new-pc-source-integrity.json`으로 확인할 수 있습니다. 기본 모델·E5를 별도로 준비한 뒤에는 `--check-models`도 선택할 수 있습니다. 텍스트 줄바꿈은 허용하고 바이너리는 정확히 비교합니다. 이 검사는 목록에 적힌 파일의 일치만 확인하며 설치·추론·OCR 검사를 대신하지 않습니다. [인계 일치 검사와 최초 실패](evaluation/HANDOFF_INTEGRITY_20261126.md)
+받은 소스의 일치는 `.\.venv\Scripts\python.exe evaluation/verify_handoff.py --manifest evaluation/handoff-1540-20261126.json --output runs/new-pc-source-integrity.json`으로 확인할 수 있습니다. 기본 모델·E5를 별도로 준비한 뒤에는 `--check-models`도 선택할 수 있습니다. 텍스트 줄바꿈은 허용하고 바이너리는 정확히 비교합니다. 이 검사는 목록에 적힌 파일의 일치만 확인하며 설치·추론·OCR 검사를 대신하지 않습니다. [인계 일치 검사와 최초 실패](evaluation/HANDOFF_INTEGRITY_20261126.md)
 
 | 확인 단계 | 확인할 결과 |
 | --- | --- |

@@ -1,0 +1,930 @@
+{
+  "synthetic": true,
+  "independent_accuracy_evaluation": false,
+  "suite": "development",
+  "actual_local_qwen_e5": true,
+  "full_source_scope": true,
+  "source_commit": "e9624737cf4624ae201d6938e25a753c3fa90b8b",
+  "source_ref_verified": true,
+  "runtime_files_sha256": {
+    "api.py": "66884941a8c2655f6eccf8610dbc302e28c9b37d4bf8eefe032dd5f236bae5d9",
+    "ai_routes.py": "1014abc2730ae2e85ef9ba1b6767c4c7d407a30f9d5b4228586ce07d82ed5730",
+    "modeling.py": "0aa6975db27e674c7a4ebec1d19363ce923accd000177bc62f48ce34930b26b2",
+    "documents.py": "5a3ce161d02bd06b69ab1f88d0be71bf1a135c92870517c61390b3306b468332",
+    "ocr.py": "227c006251d0cf450e338959b7a176e77d0b5570f11202d525278fd3e3ebb249",
+    "ocr_reviews.py": "a562aefb3d2f03e25b500b90f48568826e7424c928901237816d51d568e62e67",
+    "store.py": "34a4f046e21042b3512af8b9a9a98d2fe1843bcbd1172e98dd13c2bb54f73fd1",
+    "manage.py": "d258d9d9fa005889364b6776296c778663cc605e3fcd8507cef8ccfa71e4573e",
+    "clause_links.py": "3bc44d68991b99be649b5f94d002d4a3d4c59a438bc5d991e6139270ccd45678",
+    "evidence.py": "f36fb6af19e7129acbf0013d18f080b09afe810c7a80dc3d761cad1971132f90",
+    "ml.py": "15c14fe5ed5ba663ba9c2bcd8b88c17db6a3ad8465b5a5194509c31b6d9a22dd",
+    "deadlines.py": "f9eb67c2cd6d6c6c6ae3c3a9f05135a9b16beb05e71e4951dac1e9cfcccacb5d",
+    "calendar_export.py": "549314131b22ae566a47271baba47076e50725aef478d4e0a32d7cb48c7bfe1d",
+    "security.py": "dd9f857a0be279d1278de3888eee9639f0361c2aa79788afe69a2ac7b6c1263d",
+    "sqlite_snapshot.py": "0d1598cd745d5fc119ac79e47e1d7fef5096afe9c56d6fab1bc0cc0b1d24011b"
+  },
+  "harness_sha256": "ca8316e2d723c2606f3dcfc6290972941916b1d46f13be82580c18dfdbe0be09",
+  "cases_module_sha256": "d6dc37bc47ff9fdfdb094d7ddde0f8fadcd10255cefcc4b49c12cd0255e76cce",
+  "corpus_sha256": "a85e92d1c9e6c4c1f8d8167dfbcb417be54f7aa9dda1b666991ffe5edfe11308",
+  "metrics": {
+    "n": 48,
+    "correct": 48,
+    "positive_n": 12,
+    "correct_citations": 12,
+    "unnecessary_abstentions": 0,
+    "wrong_positive_citations": 0,
+    "negative_n": 36,
+    "false_citations": 0,
+    "missing_required_review": 0
+  },
+  "cases": [
+    {
+      "name": "courtesy_0_positive",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 알려주시겠어요?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_0_other_object",
+      "source": "구매자는 2331-03-12까지 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 알려주시겠어요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_0_conditional",
+      "source": "구매자는 검사가 끝난 경우 2331-03-12까지 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 알려주시겠어요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_0_permission",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출할 수 있다.",
+      "question": "구매자의 도입점검표 기한을 알려주시겠어요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_1_positive",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 알려 주실래요?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_1_other_object",
+      "source": "구매자는 2331-03-12까지 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 알려 주실래요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_1_conditional",
+      "source": "구매자는 검사가 끝난 경우 2331-03-12까지 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 알려 주실래요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_1_permission",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출할 수 있다.",
+      "question": "구매자의 도입점검표 기한을 알려 주실래요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_2_positive",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 말씀해 주시겠어요?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_2_other_object",
+      "source": "구매자는 2331-03-12까지 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 말씀해 주시겠어요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_2_conditional",
+      "source": "구매자는 검사가 끝난 경우 2331-03-12까지 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 말씀해 주시겠어요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_2_permission",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출할 수 있다.",
+      "question": "구매자의 도입점검표 기한을 말씀해 주시겠어요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_3_positive",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 확인해주시겠어요?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_3_other_object",
+      "source": "구매자는 2331-03-12까지 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 확인해주시겠어요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_3_conditional",
+      "source": "구매자는 검사가 끝난 경우 2331-03-12까지 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 기한을 확인해주시겠어요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "courtesy_3_permission",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출할 수 있다.",
+      "question": "구매자의 도입점검표 기한을 확인해주시겠어요?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_0_other_object",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 2331-04-19까지 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_0_other_action",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 2331-04-19까지 도입점검표를 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_0_same_duty",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 2331-04-19까지 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_0_generic_reference",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 2331-04-19까지 해당 서류를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_0_related_condition",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 도입점검표 제출이 지연된 경우 구매자는 2331-04-19까지 정산증명서를 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_0_replacement",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 이를 갈음하여 구매자는 2331-04-19까지 정산증명서를 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_0_permission",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출할 수 있다. 다만 설비 검사가 끝난 경우 구매자는 2331-04-19까지 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_0_other_owner",
+      "source": "운영자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 2331-04-19까지 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_1_other_object",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 2331-04-19까지 구매자는 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_1_other_action",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 2331-04-19까지 구매자는 도입점검표를 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_1_same_duty",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 2331-04-19까지 구매자는 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1,
+        2
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_1_generic_reference",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 2331-04-19까지 구매자는 해당 서류를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1,
+        2
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_1_related_condition",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 도입점검표 제출이 지연된 경우 2331-04-19까지 구매자는 정산증명서를 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1,
+        2
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_1_replacement",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 이를 갈음하여 2331-04-19까지 구매자는 정산증명서를 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1,
+        2
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_1_permission",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출할 수 있다.\n다만 설비 검사가 끝난 경우 2331-04-19까지 구매자는 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_1_other_owner",
+      "source": "운영자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 2331-04-19까지 구매자는 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_2_other_object",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 정산증명서를 2331-04-19까지 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_2_other_action",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 도입점검표를 2331-04-19까지 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_2_same_duty",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 도입점검표를 2331-04-19까지 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_2_generic_reference",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 해당 서류를 2331-04-19까지 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_2_related_condition",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 도입점검표 제출이 지연된 경우 구매자는 정산증명서를 2331-04-19까지 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_2_replacement",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다. 다만 이를 갈음하여 구매자는 정산증명서를 2331-04-19까지 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_2_permission",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출할 수 있다. 다만 설비 검사가 끝난 경우 구매자는 정산증명서를 2331-04-19까지 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_2_other_owner",
+      "source": "운영자는 2331-03-12까지 도입점검표를 제출한다. 다만 설비 검사가 끝난 경우 구매자는 정산증명서를 2331-04-19까지 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_3_other_object",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 구매자는 13일 이내에 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_3_other_action",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 구매자는 13일 이내에 도입점검표를 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "2331-03-12까지",
+      "expected_ref_ids": [
+        1
+      ],
+      "required_review_ids": [],
+      "quote": "2331-03-12까지",
+      "ref_ids": [
+        1
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [
+        "2331-03-12까지"
+      ],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_3_same_duty",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 구매자는 13일 이내에 도입점검표를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1,
+        2
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_3_generic_reference",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 구매자는 13일 이내에 해당 서류를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1,
+        2
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_3_related_condition",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 도입점검표 제출이 지연된 경우 구매자는 13일 이내에 정산증명서를 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1,
+        2
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_3_replacement",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출한다.\n다만 이를 갈음하여 구매자는 13일 이내에 정산증명서를 보관한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [
+        1,
+        2
+      ],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_3_permission",
+      "source": "구매자는 2331-03-12까지 도입점검표를 제출할 수 있다.\n다만 설비 검사가 끝난 경우 구매자는 13일 이내에 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    },
+    {
+      "name": "timed_condition_3_other_owner",
+      "source": "운영자는 2331-03-12까지 도입점검표를 제출한다.\n다만 설비 검사가 끝난 경우 구매자는 13일 이내에 정산증명서를 제출한다.",
+      "question": "구매자의 도입점검표 제출 기한은?",
+      "expected_quote": "",
+      "expected_ref_ids": [],
+      "required_review_ids": [],
+      "quote": "",
+      "ref_ids": [],
+      "retrieved_ids": [
+        1,
+        2
+      ],
+      "eligible_quotes": [],
+      "correct": true,
+      "rule_correct": true
+    }
+  ]
+}

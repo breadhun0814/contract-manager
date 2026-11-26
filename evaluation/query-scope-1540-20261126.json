@@ -1,0 +1,358 @@
+{
+  "date": "2026-11-26",
+  "deadline_kst": "15:40",
+  "app_commit": "0eb190b1077dcae0b8e3efa8f83a2c4fad48574c",
+  "lifecycle_checkpoint": "b66fb036dc0b18bce56801e56cb7e9fd5f4fb1ab",
+  "github_uploaded": false,
+  "synthetic": true,
+  "independent_enterprise_accuracy_evaluation": false,
+  "runtime_files_sha256_lf": {
+    "api.py": "ea64ecc8921910b7d32efefb53214692be7f0f0ebedc450b749dc5e49b575380",
+    "ai_routes.py": "dd8b0948d18986adc49ccf36cfd21c3cbf6cc47c8253335420b4541d3a6b2330",
+    "modeling.py": "ea7517bf2625d62ab8aaf8f0ba60369b74a0199c4e300e160ab34ecd869a3457",
+    "documents.py": "c6687223984ec497933b056d18852fd5f5d7b265c54433a8d783b5fd7e7ab26b",
+    "ocr.py": "14a97cf888575f1101c99b945abe64533353915806790de1c4b11d4fa35e7d0f",
+    "ocr_reviews.py": "563baa61e5a185c07d070d64f02bb9e2b3c758831fecd60535dbdca238564104",
+    "store.py": "a6b2b835e0425fadd5e22e972ded6c8a89fecfe8e0a21453413e5d8804c6a169",
+    "manage.py": "ec5d3ab6f8b72778420749f276c3ef7dabfa469a54e590e673acbe05b3eed692",
+    "clause_links.py": "e7f741b645fae153fa6c4ffdadbcdf89c6535ef70d1fcec7398756c51a4d1c63",
+    "evidence.py": "e9c7db97335d6a651f03cac1966744449b4415f2aacd15d779fa2ce878a34be6",
+    "ml.py": "2355a0e69bbd805f6fd6dfe608bdec39ba584a6224406a3803c134b080cc32f3",
+    "deadlines.py": "7f98011440e483fd4d25e0eca4880ee1ca18e6fc4d5674fead0a90d7a50431d0",
+    "calendar_export.py": "4178b6044fd3d0abf6fe88bacd7d61b3998b3e4353c6e7acce807ffe5e69e991",
+    "security.py": "7dc572de85779a8f43dcb2bef167cec3ce3dd7000cb20bec280179bfb0fbc6d8",
+    "sqlite_snapshot.py": "7177950d83ac6701c990fe0ba55244fcfe5da53eb5d56afbcc323e5a15317a7c"
+  },
+  "phase_comparisons": [
+    {
+      "baseline_app": "a5ab938",
+      "candidate_app": "e962473",
+      "results": {
+        "development": {
+          "before": {
+            "n": 48,
+            "correct": 38,
+            "positive_n": 12,
+            "correct_citations": 2,
+            "unnecessary_abstentions": 10,
+            "wrong_positive_citations": 0,
+            "negative_n": 36,
+            "false_citations": 0,
+            "missing_required_review": 0
+          },
+          "after": {
+            "n": 48,
+            "correct": 48,
+            "positive_n": 12,
+            "correct_citations": 12,
+            "unnecessary_abstentions": 0,
+            "wrong_positive_citations": 0,
+            "negative_n": 36,
+            "false_citations": 0,
+            "missing_required_review": 0
+          },
+          "corpus_sha256": "a85e92d1c9e6c4c1f8d8167dfbcb417be54f7aa9dda1b666991ffe5edfe11308"
+        },
+        "confirmation": {
+          "before": {
+            "n": 48,
+            "correct": 38,
+            "positive_n": 12,
+            "correct_citations": 2,
+            "unnecessary_abstentions": 10,
+            "wrong_positive_citations": 0,
+            "negative_n": 36,
+            "false_citations": 0,
+            "missing_required_review": 0
+          },
+          "after": {
+            "n": 48,
+            "correct": 48,
+            "positive_n": 12,
+            "correct_citations": 12,
+            "unnecessary_abstentions": 0,
+            "wrong_positive_citations": 0,
+            "negative_n": 36,
+            "false_citations": 0,
+            "missing_required_review": 0
+          },
+          "corpus_sha256": "acce9711faccf953e8291a59bd51a9bfe526030dc1c126e828a857080ccc7270"
+        }
+      }
+    },
+    {
+      "baseline_app": "e962473",
+      "candidate_app": "0eb190b",
+      "results": {
+        "development": {
+          "before": {
+            "n": 16,
+            "correct": 12,
+            "positive_n": 4,
+            "correct_citations": 0,
+            "unnecessary_abstentions": 4,
+            "wrong_positive_citations": 0,
+            "negative_n": 12,
+            "false_citations": 0,
+            "missing_required_review": 0
+          },
+          "after": {
+            "n": 16,
+            "correct": 16,
+            "positive_n": 4,
+            "correct_citations": 4,
+            "unnecessary_abstentions": 0,
+            "wrong_positive_citations": 0,
+            "negative_n": 12,
+            "false_citations": 0,
+            "missing_required_review": 0
+          },
+          "corpus_sha256": "0fdcb3c4d93bd9b8a0cc3f6578c875d082b434b7afed75f979e22ecc80ae4ccc"
+        },
+        "confirmation": {
+          "before": {
+            "n": 16,
+            "correct": 12,
+            "positive_n": 4,
+            "correct_citations": 0,
+            "unnecessary_abstentions": 4,
+            "wrong_positive_citations": 0,
+            "negative_n": 12,
+            "false_citations": 0,
+            "missing_required_review": 0
+          },
+          "after": {
+            "n": 16,
+            "correct": 16,
+            "positive_n": 4,
+            "correct_citations": 4,
+            "unnecessary_abstentions": 0,
+            "wrong_positive_citations": 0,
+            "negative_n": 12,
+            "false_citations": 0,
+            "missing_required_review": 0
+          },
+          "corpus_sha256": "a682a77ccabf27c99faa500925e5c6051e8cd9bb719dc66c7848475afb42a6e3"
+        }
+      }
+    }
+  ],
+  "final_confirmation": {
+    "families": 19,
+    "n": 568,
+    "correct": 568,
+    "positive_n": 246,
+    "negative_n": 322,
+    "composition": "552-case aggregate matrix plus separate16-case newly frozen confirmation"
+  },
+  "fixed60_actual_api": {
+    "n": 60,
+    "positive_n": 30,
+    "negative_n": 30,
+    "correct": 54,
+    "correct_citations": 24,
+    "unnecessary_abstentions": 6,
+    "wrong_positive_citations": 0,
+    "false_citations": 0,
+    "invalid_source_quotes": 0,
+    "unverified_with_refs": 36,
+    "parsed_text_and_ids_preserved": 60
+  },
+  "fixed60_legacy_strict": {
+    "n": 60,
+    "correct": 54,
+    "positive_n": 30,
+    "correct_quotes": 25,
+    "abstained_positives": 5,
+    "negative_n": 30,
+    "correct_abstentions": 29,
+    "false_quotes": 0
+  },
+  "fixed60_legacy_additional_review_metric": {
+    "n": 60,
+    "correct_including_review_refs": 55,
+    "negative_review_ref_difference": 1
+  },
+  "original_four_targeted_cases_not_claimed_resolved": true,
+  "no_individual_protected_rows_exposed": true,
+  "sqlite": {
+    "discovered": 328,
+    "passed": 326,
+    "postgres_only_skipped": 2
+  },
+  "postgres": {
+    "synthetic": true,
+    "server": "postgres (PostgreSQL) 17.12",
+    "authentication": "scram-sha-256",
+    "host": "127.0.0.1",
+    "tests": 328,
+    "returncode": 0,
+    "server_stopped": true,
+    "real_ocr_enabled": true
+  },
+  "automatic_chrome_flows": 44,
+  "actual_new_development_api": {
+    "query_scope": {
+      "n": 48,
+      "positive_n": 12,
+      "negative_n": 36,
+      "correct": 48,
+      "correct_citations": 12,
+      "unnecessary_abstentions": 0,
+      "wrong_positive_citations": 0,
+      "false_citations": 0,
+      "invalid_source_quotes": 0,
+      "unverified_with_refs": 36,
+      "parsed_text_and_ids_preserved": 48
+    },
+    "split_time": {
+      "n": 16,
+      "positive_n": 4,
+      "negative_n": 12,
+      "correct": 16,
+      "correct_citations": 4,
+      "unnecessary_abstentions": 0,
+      "wrong_positive_citations": 0,
+      "false_citations": 0,
+      "invalid_source_quotes": 0,
+      "unverified_with_refs": 12,
+      "parsed_text_and_ids_preserved": 16
+    }
+  },
+  "actual_new_confirmation_api": {
+    "query_scope": {
+      "n": 48,
+      "positive_n": 12,
+      "negative_n": 36,
+      "correct": 48,
+      "correct_citations": 12,
+      "unnecessary_abstentions": 0,
+      "wrong_positive_citations": 0,
+      "false_citations": 0,
+      "invalid_source_quotes": 0,
+      "unverified_with_refs": 36,
+      "parsed_text_and_ids_preserved": 48
+    },
+    "split_time": {
+      "n": 16,
+      "positive_n": 4,
+      "negative_n": 12,
+      "correct": 16,
+      "correct_citations": 4,
+      "unnecessary_abstentions": 0,
+      "wrong_positive_citations": 0,
+      "false_citations": 0,
+      "invalid_source_quotes": 0,
+      "unverified_with_refs": 12,
+      "parsed_text_and_ids_preserved": 16
+    }
+  },
+  "actual_development_api_baselines": {
+    "query_scope": {
+      "n": 48,
+      "positive_n": 12,
+      "negative_n": 36,
+      "correct": 38,
+      "correct_citations": 2,
+      "unnecessary_abstentions": 10,
+      "wrong_positive_citations": 0,
+      "false_citations": 0,
+      "invalid_source_quotes": 0,
+      "unverified_with_refs": 46,
+      "parsed_text_and_ids_preserved": 48
+    },
+    "split_time": {
+      "n": 16,
+      "positive_n": 4,
+      "negative_n": 12,
+      "correct": 12,
+      "correct_citations": 0,
+      "unnecessary_abstentions": 4,
+      "wrong_positive_citations": 0,
+      "false_citations": 0,
+      "invalid_source_quotes": 0,
+      "unverified_with_refs": 16,
+      "parsed_text_and_ids_preserved": 16
+    }
+  },
+  "new_request_ocr_metadata_lifecycle": {
+    "queries": 72,
+    "citations": 24,
+    "holds": 48,
+    "cycles": 2,
+    "stale409": 2,
+    "other_account404": 2,
+    "ocr_metadata_is_synthetic": true,
+    "stores_cleaned": true
+  },
+  "fresh_installation_or_other_pc": false,
+  "actual_enterprise_contracts_received": false,
+  "artifacts_sha256": {
+    "baseline-confirmation.json": "7b754c8bfa988594667b36df671e61480c203d4c753e8f06d9a72fdc670df40f",
+    "baseline-confirmation.log": "679a69b8a17b54ac522959712fca9d17fe2dc14fac6a76002ecc276f0df7678e",
+    "baseline-development-rules.json": "02e3d9f5a4967aa8c671771fdf34c3c0dadd3b386b77aa9f8f6e6466e8c0d555",
+    "baseline-development.json": "e49e82659298e1a39fcb8e63294d2bd4e0bc548e170dfbb7ec8e8dfcbf5b8fcc",
+    "baseline-development.log": "392e6f86ca97e8fd05533b950343c006d6ad2d2b07d197196a5e3e0ef38961b7",
+    "baseline-query-development-api.json": "0d0cee47368b4608f79492cefe9c84fa6d27baf68052ca6270ff372065ed0bc7",
+    "baseline-query-development-api.log": "dc803431954402a5f8ff83b3e4144c54aa470d3ada8925c8905b21529b451058",
+    "baseline-split-development-api.json": "b2d40603a2363a3328feaf0886ed18a198e7a19521dafa5012325d099e7809b7",
+    "baseline-split-development-api.log": "e2dc86604f1a303f0abcd12d945e10ee391928865897f2c113b017c86b2a9d96",
+    "build-retry.log": "a5f525be5eb8e5f361f60d0a80df5fc79bde1897ab417a154d5810e078fc01b1",
+    "build.log": "a1747540dafed1d6e132c14b9efa5b89ccd5fbbc7bb9c2d4c0b3693acdbfc52d",
+    "candidate-confirmation.json": "fa189e87e5bdd033dabd6c6e633c37e696e8e9e2f17cb2b15a032f86aafe433b",
+    "candidate-confirmation.log": "2e7473aed4e6a0211b24feee879e9983329a506c0a7f3d4e1b90b57b8fc3c02f",
+    "candidate-development-rules-first.json": "25b318b0cd85cd3c5d66363cd7753cc8b360431c263aacf5b4f3b0fcd5d28702",
+    "candidate-development.json": "f1ed95ed358f9b2e4ba949cf403d56c6642617be9a89eb9faa4aa1d1a93c52e4",
+    "candidate-development.log": "6640d0a89f97358a02ee1b077bc1c8e47371a1c130f8a3e0a78dd7fc8ea575cb",
+    "confirmation-api.json": "a0f470b74c7199220f1504bebde3a02c6326736d67fffae59bf7137ad91a46fe",
+    "confirmation-api.log": "bda4415c7f6b36012fb296f1f8b917d20cfea94745cb88de55b863c845f7dcae",
+    "confirmation-matrix.json": "9b36ef50580a93d8e10e4c91f6415fd02c3172ddd0464b3fe196a7b28ac60911",
+    "confirmation-matrix.log": "3d65eed7354b09870a9357bf1e60807ac8e3c12d6416a797938e0909daef66a9",
+    "development-api.json": "5196b0ec8cc0623c016af519102365dd64c6eab93e3759867f0e5719de96d048",
+    "development-api.log": "f1d93854527847e09c5c48804569455e18fd0ff5d2694c0cac949b092ce9d988",
+    "final-api-driver.log": "74d732e1d59f6dc4085a7c3bc7071b775db9d638fe557074ab2cb6d43575f376",
+    "final-browser-driver.log": "c41988d435cc8fd19e7332ea3f19959c91550266e732128cf7395e7d65847aae",
+    "final-browser-integrations.json": "22fec7e7ec952f810496b0d4a3a1283548f733ce72481b2ee63e1269da28c9bd",
+    "final-browser.log": "b7d51a616deedd80b8f6753417454d60a44d5a00dc0afb7d3902156040ff26e8",
+    "final-build.log": "197eb39b64d126ed425601e6e2f9385e5b5920ef6b0d59a0883606f0d346b2de",
+    "final-confirmation-matrix.json": "482d2b98472e4ad1103ef0e6c90405d5ad5aed109469d70a9683413522bcfe49",
+    "final-confirmation-matrix.log": "3d65eed7354b09870a9357bf1e60807ac8e3c12d6416a797938e0909daef66a9",
+    "final-fixed60-api.json": "77a10c392c1a20c4a59939b5e3289ee7933117510ad5865a8a4c835e17cbec45",
+    "final-fixed60-api.log": "8d88d6287dd4629d6c1cd74855e0a1ef608dc750ac40e89b664e55206f9f1387",
+    "final-fixed60-paired.json": "041c0e4c3bdc0bf7b5fd31c673185bad98a36e6cfc395f52b99ebc11387bc0cb",
+    "final-fixed60-paired.log": "8c6c70d621f4255f2d532fff62026735c217286b7008f49e39265f54e9def061",
+    "final-models-driver.log": "db7e64b2357599457b62265ee176ea64a4468ab4a116092bd62b26e09545196b",
+    "final-postgres-driver.log": "4447462740e0057a328b8cdd04952c0d43b6e681563d709be88d94756cc7596d",
+    "final-query-confirmation-api.json": "1d5028e4a5ba7d68fd7642fa3d54de3149df1f92edc4a8c0c59698cebf6b0ace",
+    "final-query-confirmation-api.log": "bda4415c7f6b36012fb296f1f8b917d20cfea94745cb88de55b863c845f7dcae",
+    "final-query-development-api.json": "44faef3e71b9dd7e404763da6af89aa258004a750ff3242e7f8d36860f967566",
+    "final-query-development-api.log": "f1d93854527847e09c5c48804569455e18fd0ff5d2694c0cac949b092ce9d988",
+    "final-restore.log": "7103c0a7f9dfbb9613b04ea9be04e3145da75c9e0818ad6b05d9d8d9671e3d02",
+    "final-scope-lifecycle.json": "f275945ccfe2c930636f3d0c3cbcd73d37e12c29d5a0118da2badc8304493c3d",
+    "final-scope-lifecycle.log": "5d7bb5a5f6a6babd8b584842b9c63a672c5e43cfd745ee94bb5a4482c5f1ada6",
+    "final-split-confirmation-api.json": "c1712dabe8aeeab36f8bb743d4f08198b06563d8cb9c16420abc89e80749888f",
+    "final-split-confirmation-api.log": "3fd72bbbb625ff427ac40a131f4d60071a1263c2f5386145ccfede5a8ff89fc4",
+    "final-split-development-api.json": "623296747443c330bce3f102e349740480d8bf02cd39a0cd343d3f66bfcbba03",
+    "final-split-development-api.log": "0f2322a440493da96bc16fe9b1a149a305ebf55308a5183c37d7136ceb509539",
+    "final-sqlite.log": "c5b38ef66af9cd168ccb902d297a2998ce5e1bdaaf280429f77dfca7f1d21a82",
+    "fixed60-actual-api.json": "e1a3d52aceab149daff95105e2e8a2cfccff4a9b6430c13b9d341f715202dfac",
+    "fixed60-actual-api.log": "8d88d6287dd4629d6c1cd74855e0a1ef608dc750ac40e89b664e55206f9f1387",
+    "split-baseline-confirmation.json": "e6d6719fecb4aa29f1732f22e9fd23341647cbbda4828e5fd13913e63f560e15",
+    "split-baseline-confirmation.log": "cae3601fc4d0ac9dbd72337b9ccdd2b16fa02c3787025cfddd7087b378d3d54c",
+    "split-baseline-development-rules.json": "2cdc8e8e88ca79c33bb7e2afa170ad24778fc2d51d973f92d47174f1136c4281",
+    "split-baseline-development.json": "3c434f20d99152b4d89111d35382c1238d42d4f1e082c3dd38dbe1313c6e3b89",
+    "split-baseline-development.log": "a56d4977ded5da13f088f8ea6916b837ee84de6dc6d130360bfffd278df36f44",
+    "split-candidate-confirmation.json": "0d3ff900fd3b434373586e059efb8ab596e563b1a7d35464aa53c29ea2f1b0fd",
+    "split-candidate-confirmation.log": "755fc066b673ee102e810add48758114775fddc856833bfdec5437dff916c3e7",
+    "split-candidate-development-rules.json": "6c7960a5e87559c7d9a7c3ac160a795f98a46d453e279bf2c9b53754306d401d",
+    "split-candidate-development.json": "b79edbb753af622ad81a25d4323c13c29294e883a77f76b582be0f331a837f88",
+    "split-candidate-development.log": "583af0d8ea45d5e744fe26be177e559ecc3404453ee7799f9e1ba1525b52671a",
+    "sqlite.log": "91a61b6a6481cc37afa03734e2318198ffd62a752803a951770fb581812d6591",
+    "targeted-final.log": "8a08dd7da168318a81834e18705320c3dbd51cc94be9490ba4a0d21c07ff41dd",
+    "targeted-first.log": "8708fd1aa2898dc29c8cb4a5bac891d756a6a15e0fe9a4a5d8e751198f9cb561",
+    "final-postgres/cluster-commands.log": "b20c53844e9d6d82ec89f21459dd351e27e479195d75e2c87324794df0c99086",
+    "final-postgres/server.log": "d83a83ca9c89bb6152032624a52cfd640bec66961fb9438563666a5a2cfc3ad7",
+    "final-postgres/summary.json": "5704330326fe0efd1662be089e0d933e548ac2467112d168d426259f0efb22fd",
+    "final-postgres/tests.log": "646883010cab11a3f556c5ebc6a8954b821096d63f01dc847abe9fed4ec4cd75"
+  }
+}
