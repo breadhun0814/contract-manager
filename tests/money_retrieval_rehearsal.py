@@ -59,7 +59,8 @@ def main():
                     result = response.json()
                     assert result["verified_answer"] is bool(expected), result
                     target = next((ref for ref in result["refs"] if ref["id"] == target_id), None)
-                    assert (target and target.get("correction_id", 0) == correction) if expected else (not target or target.get("correction_id", 0) == correction), result
+                    if expected or target:
+                        assert target and target.get("correction_id", 0) == correction, result
                     if expected:
                         assert result["answer"] == expected, result
                         assert expected in result["refs"][0]["text"], result
@@ -97,7 +98,7 @@ def main():
                                                            "reason": "합성 400문단 금액 원문 보완"})
                         response.raise_for_status()
                         query(version, correction, expected)
-                    stale = client.post(path, json={"text": raw, "previous_id": 1, "reason": "합성 오래된 보정"})
+                    stale = client.post(path, json={"text": owned, "previous_id": 1, "reason": "합성 오래된 보정"})
                     assert stale.status_code == 409, stale.text
                     report["stale_corrections"] += 1
                     query(version, 5, "")
