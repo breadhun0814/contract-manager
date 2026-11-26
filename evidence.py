@@ -270,8 +270,9 @@ _MONEY_PROPERTY_PARTS = re.compile(r"(?P<field>" + _MONEY_FEE_NAME + r")\s*(?:�
 _MONEY_KIND_ALIASES = {"반환액":"반환액", "반환금액":"반환액", "환급액":"환급액", "환급금액":"환급액",
                        "잔액":"잔액", "잔여금액":"잔액", "납부액":"납부액", "납부금액":"납부액",
                        "청구액":"청구액", "청구금액":"청구액", "지급액":"지급액", "지급금액":"지급액",
-                       "총액":"총액", "합계":"합계", "차액":"차액"}
-_MONEY_KIND_RAW = r"(?:반환|환급|납부|청구|지급)\s*(?:액|금액)|잔여\s*금액|잔액|총액|합계|차액"
+                       "총액":"총액", "합계":"합계", "차액":"차액", "계약금액":"계약금액", "계약총액":"계약총액",
+                       "공급가액":"공급가액", "부가세액":"부가세액"}
+_MONEY_KIND_RAW = r"(?:반환|환급|납부|청구|지급)\s*(?:액|금액)|잔여\s*금액|잔액|계약금액|계약총액|공급가액|부가세액|총액|합계|차액"
 _MONEY_KIND_FIELD = _MONEY_QUALIFIER_PREFIX + r"(?:" + _MONEY_KIND_RAW + r")"
 _MONEY_BOUNDARY = r"(?=$|[\s,.!?;:()\"'“”‘’「」『』]|(?:으로|에서|보다|로|은|는|이|가|을|를|의|에|와|과)(?![가-힣]))"
 _MONEY_ENTITY = re.compile(
@@ -563,6 +564,8 @@ def guarded_amount_evidence(question, hits, words, *, source_blocks=None):
         elif re.search(_MONEY_KIND_RAW, unquoted):
             return [], []
     entities -= answer_fields
+    if (_MONEY_SUM_REQUEST.search(unquoted) or _MONEY_DIFFERENCE_REQUEST.search(unquoted)) and len(entities) < 2:
+        return [], []
     if not entities and not answer_fields and re.search(_MONEY_FIELDS, question):
         return [], []
     positions = [match for match, _ in targets] + kind_matches
