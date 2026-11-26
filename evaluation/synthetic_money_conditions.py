@@ -46,7 +46,7 @@ def cases(suite):
         separate_party=raw.replace(owner,other)
         add("reference_targets_other_party",raw+"\n"+separate_party+"\n다만 검사에 불합격한 경우 위 금액을 감액한다.",raw)
         add("unreferenced_other_article","제3조 (정산) "+raw+"\n제8조 (배송) 검사에 불합격한 경우 위 금액을 감액한다.","제3조 (정산) "+raw)
-        add("literal_title_is_not_reference",raw+f" 문서 분류에는 「{title}」라는 이름을 쓴다.\n제8조 ({title}) 검사에 불합격한 경우 위 금액을 감액한다.",raw+f" 문서 분류에는 「{title}」라는 이름을 쓴다.")
+        add("literal_title_is_not_reference",raw+f" 문서 분류에는 「{title}」라는 이름을 쓴다.\n제8조 ({title}) 검사에 불합격한 경우 위 금액을 감액한다.",raw)
         add("explicit_destination",f"{owner}의 {topic} {second}으로 감액한다.",f"{owner}의 {topic} {second}으로 감액한다.")
         add("different_field_condition",raw+f"\n다만 검사에 불합격한 경우 {owner}의 {other_field} 납부 의무는 면제된다.",raw)
     return rows
