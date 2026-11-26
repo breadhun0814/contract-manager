@@ -67,6 +67,14 @@ def main():
                 scope=evidence.duty_scope(question,actors) if evidence.temporal_question(question) else None
                 features['error_scope_has_action_'+str(bool(scope and scope[1]))]+=1
                 features['error_literal_object_'+str(bool(evidence.literal_question_object(question,actors)))]+=1
+                if positive and scope and not scope[1]:
+                    target=''.join(scope[2])
+                    for name,pattern in (
+                        ('known_action_prefix',r'^(?:'+'|'.join(evidence._DUTY_ACTIONS)+r')'),
+                        ('request_prefix',r'^(?:알려|설명|정리|말해|답해|찾아|보여|확인)'),
+                        ('when_word',r'언제|몇|무슨|어느'),
+                        ('date_field',r'기한|시한|일자|날짜|시점|시기|마감|기일|날')):
+                        features['no_action_target_'+name+'_'+str(bool(__import__('re').search(pattern,target)))]+=1
                 if positive:
                     literal=evidence.literal_question_object(question,actors)
                     for block in hits:
