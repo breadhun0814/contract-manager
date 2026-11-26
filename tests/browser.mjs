@@ -351,6 +351,10 @@ try {
       {name:'다른 조항의 금액 조건 대조',source:'제3조 (정산) '+ownedMoney+' 제8조를 적용한다.\n제8조 (특칙) 검사에 불합격한 경우 위 금액을 감액한다.',verified:false,ids:[1,2]},
       {name:'생략된 금액 조건 대조',source:ownedMoney+'\n다만 검사에 불합격한 경우 위 금액을 감액한다.',verified:false,ids:[1,2]},
       {name:'다른 비용을 가리키는 조건 분리',source:ownedMoney+'\n구매자의 수리비는 92,000원이다.\n다만 검사에 불합격한 경우 위 금액을 감액한다.',verified:true},
+      {name:'계약금과 계약금액 구분',source:'구매자의 계약금은 92,000원이며 구매자의 계약금액은 840,000원이다.',
+       question:'구매자의 계약금액은 얼마인가요?',expected:'구매자의 계약금은 92,000원이며 구매자의 계약금액은 840,000원이다.',verified:true},
+      {name:'다른 종류의 금액 인용 보류',source:'구매자의 공급가액은 840,000원이다.',question:'구매자의 부가세액은 얼마인가요?',verified:false,ids:[1]},
+      {name:'명시되지 않은 세금 계산 보류',source:'구매자의 계약금액은 840,000원이다.',question:'구매자의 부가세를 더한 계약금액은 얼마인가요?',verified:false,ids:[1]},
     ]) {
       await page.getByRole('button',{name:'← 계약 목록'}).click();
       await page.getByLabel('계약명',{exact:true}).fill('합성 금액 '+scenario.name);
