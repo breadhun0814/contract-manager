@@ -56,7 +56,8 @@ def main():
                     response.raise_for_status()
                     result = response.json()
                     assert result["verified_answer"] is bool(expected), result
-                    assert result["refs"][0].get("correction_id", 0) == correction, result
+                    target = next((ref for ref in result["refs"] if ref["id"] == 1), None)
+                    assert target and target.get("correction_id", 0) == correction, result
                     if expected:
                         assert result["answer"] == expected, result
                         assert expected in result["refs"][0]["text"], result

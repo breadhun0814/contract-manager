@@ -16,6 +16,8 @@ parser.add_argument('--source-root',type=Path,default=Path(__file__).resolve().p
 parser.add_argument('--baseline-root',type=Path,required=True)
 parser.add_argument('--frozen-ref',required=True)
 parser.add_argument('--output',type=Path,required=True)
+parser.add_argument('--allow-runtime-difference',action='append',default=[],choices=('ai_routes.py',),
+                    help='Record an API-only source difference; this evaluator does not execute API routes.')
 args=parser.parse_args()
 source=args.source_root.resolve()
 baseline=args.baseline_root.resolve()
@@ -38,9 +40,12 @@ output=args.output
 output.parent.mkdir(parents=True,exist_ok=True)
 assert not output.exists()
 original=json.loads((source/'evaluation/rag-cpu-comparison-20261124.json').read_text(encoding='utf-8'))
+other_runtime_differences=[]
 for runtime_file in source_metadata(source/'rag_evaluate.py')['runtime_files_sha256']:
     if runtime_file != 'evidence.py':
-        assert (source/runtime_file).read_text(encoding='utf-8') == (baseline/runtime_file).read_text(encoding='utf-8'), runtime_file
+        if (source/runtime_file).read_text(encoding='utf-8') != (baseline/runtime_file).read_text(encoding='utf-8'):
+            assert runtime_file in args.allow_runtime_difference,runtime_file
+            other_runtime_differences.append(runtime_file)
 spec=importlib.util.spec_from_file_location('paired_baseline_evidence',baseline/'evidence.py')
 old_evidence=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(old_evidence)
@@ -104,6 +109,7 @@ report={'synthetic':True,'evaluation_only_after_code_freeze':True,'tuned_on_thes
         'baseline_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=baseline,text=True).strip(),
         'paired_transitions':dict(transitions),'paired_before':dict(before_totals),'paired_after':dict(after_totals),
         'paired_same_retrieved_contexts':True,'individual_cases_not_printed_or_saved':True,
+        'other_runtime_differences':other_runtime_differences,
         'elapsed_seconds':round(perf_counter()-started,3),'completed':True}
 output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 print(json.dumps({'completed':True,'totals':totals,'paired_transitions':dict(transitions)}),flush=True)
